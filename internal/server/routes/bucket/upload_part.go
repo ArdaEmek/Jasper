@@ -87,7 +87,12 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	const maxBodySize = 5 << 30 // 5GB
-	if r.ContentLength > maxBodySize {
+	bodyLimit := int64(maxBodySize)
+	if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
+		bodyLimit += maxBodySize / 64 // room for chunk size lines and signatures
+	}
+
+	if r.ContentLength > bodyLimit {
 		utils.S3ErrorResponse(w, utils.S3Error{
 			Code:      "EntityTooLarge",
 			Message:   "Your proposed upload exceeds the maximum allowed size.",
@@ -103,7 +108,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	CRC32Hash := crc32.NewIEEE()
 	multiWriter := io.MultiWriter(fw, hash, CRC32Hash)
 
-	body := utils.NewIdleReader(w, http.MaxBytesReader(w, r.Body, maxBodySize), 30*time.Second)
+	body := utils.NewIdleReader(w, http.MaxBytesReader(w, r.Body, bodyLimit), 30*time.Second)
 
 	var chunked *utils.ChunkedReader
 	var decodedLen int64
