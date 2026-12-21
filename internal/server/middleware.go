@@ -24,6 +24,8 @@ var (
 		// AWS Signature v4
 		"X-Amz-Date",
 		"X-Amz-Content-Sha256",
+		"X-Amz-Decoded-Content-Length",
+		"X-Amz-Trailer",
 		"X-Amz-Security-Token",
 		"X-Amz-User-Agent",
 
@@ -39,6 +41,7 @@ var (
 		"X-Amz-Checksum-Crc32c",
 		"X-Amz-Checksum-Sha1",
 		"X-Amz-Checksum-Sha256",
+		"X-Amz-Checksum-Crc64nvme",
 
 		// Object operations
 		"X-Amz-Copy-Source",

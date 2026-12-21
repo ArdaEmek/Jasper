@@ -62,6 +62,7 @@ var s3StatusMap = map[string]int{
 	"BucketAlreadyOwnedByYou": http.StatusBadRequest,
 	"EntityTooLarge":          http.StatusBadRequest, // File exceeds max size
 	"EntityTooSmall":          http.StatusBadRequest,
+	"IncompleteBody":          http.StatusBadRequest,
 	"MalformedXML":            http.StatusBadRequest,
 	"InvalidURI":              http.StatusBadRequest,
 	"MetadataTooLarge":        http.StatusBadRequest,
@@ -70,6 +71,9 @@ var s3StatusMap = map[string]int{
 
 	// 409 - Conflict
 	"BucketNotEmpty": http.StatusConflict,
+
+	// 411 Status Length Required
+	"MissingContentLength": http.StatusLengthRequired,
 
 	// 412 - Precondition Failed
 	"PreconditionFailed": http.StatusPreconditionFailed,

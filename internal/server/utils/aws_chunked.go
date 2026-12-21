@@ -33,6 +33,7 @@ func (cr *ChunkedReader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 
+		// shortcut: chunk signatures are not verified, add with payload hash checks
 		sizeHex, _, _ := strings.Cut(line, ";")
 		size, err := strconv.ParseInt(sizeHex, 16, 64)
 		if err != nil || size < 0 {
@@ -83,7 +84,12 @@ func (cr *ChunkedReader) line() (string, error) {
 }
 
 func (cr *ChunkedReader) readTrailer() error {
-	for {
+	for n := 0; ; n++ {
+		// real clients send 1–2 trailers, cap memory per request
+		if n > 16 {
+			return ErrBadChunk
+		}
+
 		line, err := cr.line()
 		if err != nil {
 			return err
