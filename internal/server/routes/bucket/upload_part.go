@@ -14,6 +14,7 @@ import (
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/klauspost/crc32"
@@ -102,13 +103,48 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	CRC32Hash := crc32.NewIEEE()
 	multiWriter := io.MultiWriter(fw, hash, CRC32Hash)
 
-	reader := http.MaxBytesReader(w, r.Body, maxBodySize)
-	body := utils.NewIdleReader(w, reader, 30*time.Second)
+	body := utils.NewIdleReader(w, http.MaxBytesReader(w, r.Body, maxBodySize), 30*time.Second)
+
+	var chunked *utils.ChunkedReader
+	var decodedLen int64
+	if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
+		decodedLen, err = strconv.ParseInt(r.Header.Get("X-Amz-Decoded-Content-Length"), 10, 64)
+		if err != nil || decodedLen < 0 {
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "MissingContentLength",
+				Message:   "You must provide the Content-Length HTTP header.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
+			return
+		}
+
+		if decodedLen > maxBodySize {
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "EntityTooLarge",
+				Message:   "Your proposed upload exceeds the maximum allowed size.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
+			return
+		}
+
+		chunked = utils.NewChunkedReader(body)
+		body = chunked
+	}
+
 	sizeBytes, err := io.Copy(multiWriter, body)
 	if err != nil {
 		var maxBytesError *http.MaxBytesError
 
 		switch {
+		case errors.Is(err, utils.ErrBadChunk), errors.Is(err, io.ErrUnexpectedEOF):
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "IncompleteBody",
+				Message:   "You did not provide the number of bytes specified by the Content-Length HTTP header.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
 		case errors.As(err, &maxBytesError):
 			utils.S3ErrorResponse(w, utils.S3Error{
 				Code:      "EntityTooLarge",
@@ -135,6 +171,17 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 		utils.S3ErrorResponse(w, utils.S3Error{
 			Code:      "InternalError",
 			Message:   "An internal error occurred. Try again.",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	}
+
+	if chunked != nil && sizeBytes != decodedLen {
+		_ = fs.DeleteFile(partID)
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "IncompleteBody",
+			Message:   "You did not provide the number of bytes specified by the Content-Length HTTP header.",
 			RequestId: reqID,
 			Resource:  r.URL.Path,
 		})
@@ -169,7 +216,11 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	serverCRC32 := base64.StdEncoding.EncodeToString(CRC32Hash.Sum(nil))
 	clientCRC32 := r.Header.Get("X-Amz-Checksum-Crc32")
 	if clientCRC32 == "" {
-		clientCRC32 = query.Get("x-amz-checksum-crc32")
+		if chunked != nil {
+			clientCRC32 = chunked.Trailer.Get("X-Amz-Checksum-Crc32")
+		} else {
+			clientCRC32 = query.Get("x-amz-checksum-crc32")
+		}
 	}
 
 	if clientCRC32 != "" && clientCRC32 != serverCRC32 {
