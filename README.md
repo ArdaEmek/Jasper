@@ -10,7 +10,7 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - **Public and private objects** — objects are private by default; `x-amz-acl: public-read` makes an object readable without credentials
 - **Instant multipart completion** — parts are kept as separate files and served as one logical object (no data copying)
 - **Bounded uploads** — `PutObject` and `UploadPart` accept bodies up to 5 GiB
-- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 checksums) are decoded, so current AWS SDKs and aws-cli work out of the box
+- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 or CRC64NVME checksums) are decoded, so current AWS SDKs and aws-cli work out of the box
 - **Timeout protection** — request and streaming timeouts are enforced where supported
 - PostgreSQL-backed metadata storage
 - TLS 1.3 enforced

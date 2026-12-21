@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/crc64"
 	"io"
 	"log"
 	"net/http"
@@ -130,7 +131,8 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	hash := md5.New()
 	CRC32Hash := crc32.NewIEEE()
-	multiWriter := io.MultiWriter(fw, hash, CRC32Hash)
+	CRC64Hash := crc64.New(crc64NVME)
+	multiWriter := io.MultiWriter(fw, hash, CRC32Hash, CRC64Hash)
 
 	body := utils.NewIdleReader(w, http.MaxBytesReader(w, r.Body, bodyLimit), 30*time.Second)
 
@@ -258,6 +260,28 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		utils.S3ErrorResponse(w, utils.S3Error{
 			Code:      "BadDigest",
 			Message:   "The CRC32 checksum you specified did not match the calculated checksum.",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	}
+
+	serverCRC64 := base64.StdEncoding.EncodeToString(CRC64Hash.Sum(nil))
+	clientCRC64 := r.Header.Get("X-Amz-Checksum-Crc64nvme")
+	if clientCRC64 == "" {
+		if chunked != nil {
+			clientCRC64 = chunked.Trailer.Get("X-Amz-Checksum-Crc64nvme")
+		} else {
+			clientCRC64 = query.Get("x-amz-checksum-crc64nvme")
+		}
+	}
+
+	if clientCRC64 != "" && clientCRC64 != serverCRC64 {
+		_ = fs.DeleteFile(objectID)
+		log.Printf("CRC64NVME mismatch: expected %s, got %s", clientCRC64, serverCRC64)
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "BadDigest",
+			Message:   "The CRC64NVME checksum you specified did not match the calculated checksum.",
 			RequestId: reqID,
 			Resource:  r.URL.Path,
 		})

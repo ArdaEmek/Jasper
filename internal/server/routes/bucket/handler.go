@@ -2,11 +2,15 @@ package bucket
 
 import (
 	"context"
+	"hash/crc64"
 	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
 )
+
+// crc64NVME is the checksum aws-cli sends by default.
+var crc64NVME = crc64.MakeTable(0x9a6c9329ac4bc9b5)
 
 type Handler struct {
 	db database.Service
