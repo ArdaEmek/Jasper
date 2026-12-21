@@ -2,14 +2,31 @@ package bucket
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+// Storage is created once per process, so all tests here share one directory.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "jasper-test")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := filesystem.New(dir); err != nil {
+		log.Fatal(err)
+	}
+
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 type stubDB struct{ database.Service }
 
@@ -19,10 +36,6 @@ func (stubDB) GetMultipartUpload(context.Context, string) (*database.MultipartUp
 
 // The 5 GiB limit applies to the decoded object, not to the aws-chunked framing around it.
 func TestChunkedUploadLimit(t *testing.T) {
-	if _, err := filesystem.New(t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-
 	const limit = 5 << 30
 	h := &Handler{db: stubDB{}}
 	handlers := map[string]http.HandlerFunc{"PutObject": h.putObjectHandler, "UploadPart": h.uploadPartHandler}
