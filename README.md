@@ -123,14 +123,18 @@ docker run -d \
   --name jasper \
   --env-file jasper.env \
   -p 8080:8080 \
+  -p 8080:8080/udp \
   -v ./certs:/app/certs:ro \
+  -v jasper_data:/app/data \
   ghcr.io/ardaemek/jasper:latest
 ```
 
 `DATABASE_URL` must be available to the migration task. The server container also
 requires `CERTIFICATE_PUBLIC_KEY` and `CERTIFICATE_PRIVATE_KEY`; when using the
 example certificate mount, set them to `/app/certs/cert.pem` and
-`/app/certs/key.pem`. `STORAGE_DIR` defaults to `/app/data`.
+`/app/certs/key.pem`.
+
+> **Important:** Uploaded files are stored in `STORAGE_DIR`, which defaults to `/app/data`. Keep the `jasper_data` volume, or the files are lost when the container is removed, for example during an update. If `jasper.env` is based on `env.example`, remove its `STORAGE_DIR` line or set it to `/app/data`, so it matches the volume.
 
 The consuming project should run the migration task successfully before rolling out
 the Jasper container; Jasper does not apply migrations automatically during server
