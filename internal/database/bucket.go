@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Bucket struct {
@@ -68,9 +69,16 @@ func (s *service) GetBucketByName(ctx context.Context, name string) (*Bucket, er
 	return &bucket, nil
 }
 
+var ErrBucketNotEmpty = errors.New("bucket not empty")
+
 func (s *service) DeleteBucket(ctx context.Context, name string, ownerId int, region string) error {
 	query := `DELETE FROM buckets WHERE name = $1 AND owner_id = $2 AND region = $3`
 	_, err := s.db.Exec(ctx, query, name, ownerId, region)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign_key_violation
+		return ErrBucketNotEmpty
+	}
 	return err
 }
 

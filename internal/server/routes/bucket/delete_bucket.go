@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"s3/internal/database"
@@ -120,6 +121,16 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = h.db.DeleteBucket(r.Context(), bucketName, user.Id, "us-east-1")
 	if err != nil {
+		if errors.Is(err, database.ErrBucketNotEmpty) {
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "BucketNotEmpty",
+				Message:   "The bucket that you tried to delete is not empty.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
+			return
+		}
+		
 		log.Printf("Database error deleting bucket: %v", err)
 		utils.S3ErrorResponse(w, utils.S3Error{
 			Code:      "InternalError",
