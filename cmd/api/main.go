@@ -78,7 +78,7 @@ func main() {
 		err = httpServer.ListenAndServe()
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Printf("HTTP/1.1 Server error: %v\n", err)
+		log.Fatalf("HTTP/1.1 Server error: %v\n", err)
 	}
 
 	<-done
