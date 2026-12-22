@@ -2,6 +2,7 @@ package bucket
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
@@ -264,7 +265,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	oldFileID, err := h.db.SaveMultipartUploadPart(r.Context(), uploadID, partNumber, etag, sizeBytes, partID)
+	oldFileID, err := h.db.SaveMultipartUploadPart(context.WithoutCancel(r.Context()), uploadID, partNumber, etag, sizeBytes, partID)
 	if err != nil {
 		_ = fs.DeleteFile(partID)
 		log.Printf("Database error saving part metadata: %v\n", err)

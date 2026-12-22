@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -62,7 +63,7 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	files, err := h.db.DeleteMultipartUpload(r.Context(), uploadID)
+	files, err := h.db.DeleteMultipartUpload(context.WithoutCancel(r.Context()), uploadID)
 	if err != nil {
 		log.Printf("delete multipart upload %s: %v", uploadID, err)
 		utils.S3ErrorResponse(w, utils.S3Error{

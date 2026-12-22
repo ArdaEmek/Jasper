@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"context"
 	"encoding/xml"
 	"log"
 	"net/http"
@@ -144,7 +145,7 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		files, err := h.db.DeleteObject(r.Context(), bucket.Id, obj.Key)
+		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, obj.Key)
 		if err != nil {
 			log.Printf("Database error deleting object metadata: %v\n", err)
 			errors = append(errors, utils.DeleteError{

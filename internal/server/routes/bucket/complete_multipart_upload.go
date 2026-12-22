@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/xml"
@@ -181,7 +182,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		contentLang = *mu.ContentLanguage
 	}
 
-	replacedFiles, unused, err := h.db.CompleteMultipartUpload(r.Context(), uploadID, used, database.Object{
+	replacedFiles, unused, err := h.db.CompleteMultipartUpload(context.WithoutCancel(r.Context()), uploadID, used, database.Object{
 		ObjectId:           ksuid.New().String(),
 		BucketId:           bucket.Id,
 		ObjectKey:          key,

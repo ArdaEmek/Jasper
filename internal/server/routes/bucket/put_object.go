@@ -2,6 +2,7 @@ package bucket
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
@@ -288,7 +289,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	oldFiles, err := h.db.ReplaceObject(r.Context(), database.Object{
+	oldFiles, err := h.db.ReplaceObject(context.WithoutCancel(r.Context()), database.Object{
 		ObjectId:           objectID,
 		BucketId:           bucket.Id,
 		ObjectKey:          key,

@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"s3/internal/database"
@@ -116,7 +117,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	files, err := h.db.DeleteObject(r.Context(), bucket.Id, key)
+	files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, key)
 	if err != nil {
 		log.Printf("Database error deleting object metadata: %v\n", err)
 		utils.S3ErrorResponse(w, utils.S3Error{
