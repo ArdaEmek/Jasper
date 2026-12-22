@@ -80,11 +80,20 @@ The server will start on `https://localhost:8080` (both TCP for HTTP/1.1+HTTP/2 
 
 ### Pull the published Docker image
 
-Pushes to the default branch and version tags publish an image to GitHub Container Registry:
+Images are published to GitHub Container Registry once the tests pass:
+
+| Tag | Contents |
+|-----|----------|
+| `latest` | The newest release |
+| `X.Y.Z`, `X.Y` | A specific release, or the newest patch of `X.Y` (published from a `vX.Y.Z` git tag) |
+| `nightly` | The newest commit on `dev`; may be unstable |
+| `nightly-<commit>` | A specific `dev` commit |
 
 ```bash
 docker pull ghcr.io/ardaemek/jasper:latest
 ```
+
+> **Note:** `nightly` can include database migrations that aren't in a release yet. Give it its own database and storage directory, separate from your real data.
 
 For a private package, authenticate first with a GitHub token that has `read:packages`:
 
@@ -103,11 +112,11 @@ separate one-shot task before starting Jasper:
 ```bash
 docker run --rm \
   --env-file jasper.env \
-  ghcr.io/ardaemek/jasper:1.0.96 \
+  ghcr.io/ardaemek/jasper:latest \
   migrate up
 ```
 
-The same versioned image can then be started normally:
+The same image can then be started normally. For production, use a fixed version instead of `latest`:
 
 ```bash
 docker run -d \
@@ -115,7 +124,7 @@ docker run -d \
   --env-file jasper.env \
   -p 8080:8080 \
   -v ./certs:/app/certs:ro \
-  ghcr.io/ardaemek/jasper:1.0.96
+  ghcr.io/ardaemek/jasper:latest
 ```
 
 `DATABASE_URL` must be available to the migration task. The server container also
