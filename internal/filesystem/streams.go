@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"os"
 )
@@ -63,13 +64,12 @@ func (fw *FileWriter) Close() error {
 	}
 	fw.closed = true
 
-	if err := fw.Writer.Flush(); err != nil { // Manually abort upload if flushing fails
-		_ = fw.File.Close()
+	err := errors.Join(fw.Writer.Flush(), fw.File.Sync(), fw.File.Close())
+	if err != nil {
 		_ = os.Remove(fw.path)
-		return err
 	}
 
-	return fw.File.Close()
+	return err
 }
 
 func (fw *FileWriter) Abort() error {
