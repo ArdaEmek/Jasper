@@ -68,15 +68,19 @@ var s3StatusMap = map[string]int{
 	"MetadataTooLarge":        http.StatusBadRequest,
 	"KeyTooLongError":         http.StatusBadRequest,
 	"InvalidPartOrder":        http.StatusBadRequest,
+	"InvalidPart":             http.StatusBadRequest,
 
 	// 409 - Conflict
 	"BucketNotEmpty": http.StatusConflict,
 
-	// 411 Status Length Required
+	// 411 - Length Required
 	"MissingContentLength": http.StatusLengthRequired,
 
 	// 412 - Precondition Failed
 	"PreconditionFailed": http.StatusPreconditionFailed,
+
+	// 416 - Range Not Satisfiable
+	"InvalidRange": http.StatusRequestedRangeNotSatisfiable,
 
 	// 500 - Server Errors
 	"InternalError":      http.StatusInternalServerError,
