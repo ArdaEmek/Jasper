@@ -7,7 +7,15 @@ import (
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
+	"slices"
 )
+
+var unsupportedSubresources = []string{
+	"accelerate", "acl", "analytics", "cors", "encryption", "intelligent-tiering",
+	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
+	"object-lock", "ownershipControls", "policy", "publicAccessBlock", "replication",
+	"requestPayment", "retention", "tagging", "versioning", "website",
+}
 
 // crc64NVME is the checksum aws-cli sends by default.
 var crc64NVME = crc64.MakeTable(0x9a6c9329ac4bc9b5)
@@ -79,6 +87,17 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
+	if !isFeatureSupported(r) {
+		reqID, _ := r.Context().Value("requestID").(string)
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "NotImplemented",
+			Message:   "The functionality you requested is not implemented",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	}
+
 	key := r.PathValue("key")
 
 	// Checks if request is PutBucket
@@ -97,6 +116,17 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
+	if !isFeatureSupported(r) {
+		reqID, _ := r.Context().Value("requestID").(string)
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "NotImplemented",
+			Message:   "The functionality you requested is not implemented",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	}
+
 	key := r.PathValue("key")
 
 	// Checks if request is DeleteBucket
@@ -315,4 +345,9 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 		next(w, r)
 	}
+}
+
+func isFeatureSupported(r *http.Request) bool {
+	return r.Header.Get("X-Amz-Copy-Source") == "" &&
+		!slices.ContainsFunc(unsupportedSubresources, r.URL.Query().Has)
 }
