@@ -10,7 +10,8 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - **Public and private objects** — objects are private by default; `x-amz-acl: public-read` makes an object readable without credentials
 - **Instant multipart completion** — parts are kept as separate files and served as one logical object (no data copying)
 - **Bounded uploads** — `PutObject` and `UploadPart` accept bodies up to 5 GiB
-- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 or CRC64NVME checksums) are decoded, so current AWS SDKs and aws-cli work out of the box
+- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 or CRC64NVME checksums) are decoded; chunk signatures are not verified yet
+- **Conditional writes** — `If-None-Match: *` and `If-Match` are honored on `PutObject` and `CompleteMultipartUpload`
 - **Timeout protection** — request and streaming timeouts are enforced where supported
 - PostgreSQL-backed metadata storage
 - TLS 1.3 enforced
@@ -23,10 +24,11 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 
 ### Prerequisites
 
-- [Go 1.25+](https://golang.org/dl/)
+- [Go 1.27.3+](https://golang.org/dl/)
 - [Docker](https://www.docker.com/get-started) (optional, for containerized deployment)
 - [Make](https://www.gnu.org/software/make/)
 - [OpenSSL](https://www.openssl.org/) (for generating TLS certificates)
+- [dbmate](https://github.com/amacneil/dbmate) (for database migrations)
 
 ### Installation
 
@@ -91,7 +93,7 @@ echo "$CR_PAT" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
 ```
 
 The image contains the server binary, migration files, and `dbmate`. Mount your TLS
-certificates and provide the database, Redis, and other settings with environment
+certificates and provide the database and other settings with environment
 variables when starting it. The application listens on port `8080` by default. Both
 TCP and UDP access are required when HTTP/3 is enabled.
 
@@ -180,7 +182,7 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 | `GET`  | `/`      | List all buckets owned by the authenticated user |
 | `GET`    | `/{bucket}`       | List objects in a bucket (`ListObjectsV2`) |
 | `PUT`    | `/{bucket}`       | Create a new bucket |
-| `DELETE` | `/{bucket}`       | Delete an empty bucket |
+| `DELETE` | `/{bucket}`       | Delete an empty bucket (`BucketNotEmpty` if it still has objects or unfinished multipart uploads) |
 
 </details>
 
@@ -222,6 +224,17 @@ Range: bytes=-500       # Last 500 bytes
 
 The server responds with `206 Partial Content` and the appropriate `Content-Range` header. A single range is supported; malformed or multi-range headers are ignored and the full object is returned.
 
+#### Conditional Writes
+`PutObject` and `CompleteMultipartUpload` support these headers. The check and the write are atomic, so of several simultaneous creates only one succeeds.
+
+| Header | Effect | Otherwise |
+|--------|--------|-----------|
+| `If-None-Match: *` | Write only if the key doesn't exist yet | `412 PreconditionFailed` |
+| `If-Match: "etag"` | Write only if the object still has this ETag | `412 PreconditionFailed`, or `404 NoSuchKey` if it doesn't exist |
+
+#### Unsupported Operations
+`PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing.
+
 #### Request Limits and Timeouts
 
 - `PutObject` and `UploadPart` reject request bodies larger than **5 GiB** with `EntityTooLarge`.
@@ -255,7 +268,7 @@ How public access behaves:
 | ListBuckets | ✅ | Supported                                  |
 | GetBucketLocation | ❌ | Multi-location is not supported            |
 | **Object Operations** | |                                            |
-| PutObject | ✅ | Supported (`private` and `public-read` ACLs) |
+| PutObject | ✅ | Supported (`private` and `public-read` ACLs, conditional writes) |
 | GetObject | ✅ | Supported (anonymous for public objects)   |
 | HeadObject | ✅ | Supported (anonymous for public objects)   |
 | DeleteObject | ✅ | Supported (Multiple objects supported)     |
@@ -263,12 +276,12 @@ How public access behaves:
 | **Multipart Upload** | |                                            |
 | CreateMultipartUpload | ✅ | Supported (`private` and `public-read` ACLs) |
 | UploadPart | ✅ | Supported                                  |
-| CompleteMultipartUpload | ✅ | Supported (Virtual-stitching)              |
+| CompleteMultipartUpload | ✅ | Supported (Virtual-stitching, conditional writes) |
 | ListParts | ✅ | Supported                                  |
 | AbortMultipartUpload | ✅ | Supported                                  |
 | **Object Listing** | |                                            |
-| ListObjects | ✅ | Supported                                  |
-| ListObjectsV2 | ✅ | Supported                                  |
+| ListObjects | ✅ | Supported (`delimiter` is not supported yet) |
+| ListObjectsV2 | ✅ | Supported (`delimiter` is not supported yet) |
 | **ACL & Permissions** | |                                            |
 | PutObjectAcl | ❌ | Not yet implemented                        |
 | GetObjectAcl | ❌ | Not yet implemented                        |
