@@ -42,9 +42,9 @@ type Service interface {
 	DeleteObject(ctx context.Context, bucketId int, objectKey string) ([]string, error)
 
 	GetObjectSegments(ctx context.Context, objectID string) ([]ObjectSegment, error)
-	ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment) ([]string, error)
+	ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment, cond *WriteCondition) ([]string, error)
 	CompleteMultipartUpload(ctx context.Context, uploadID string, used map[int]string,
-		o Object, segs []ObjectSegment) (oldFiles, unused []string, err error)
+		o Object, segs []ObjectSegment, cond *WriteCondition) (oldFiles, unused []string, err error)
 
 	CreateMultipartUpload(ctx context.Context, uploadID, bucketName, objectKey string, userID int, contentType, contentDisp, contentLang string, customMeta map[string]string, isPublic bool) error
 	GetMultipartUpload(ctx context.Context, uploadID string) (*MultipartUpload, error)

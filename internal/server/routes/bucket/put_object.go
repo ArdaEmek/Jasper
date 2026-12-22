@@ -89,6 +89,17 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
+	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "NotImplemented",
+			Message:   "Only If-None-Match: * is supported",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	}
+
 	fs := filesystem.GetInstance()
 	if fs == nil {
 		utils.S3ErrorResponse(w, utils.S3Error{
@@ -300,16 +311,34 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		CustomMetadata:     customMetadata,
 		ETag:               etag,
 		IsPublic:           isPublic,
-	}, []database.ObjectSegment{{FileID: objectID, Size: sizeBytes, Start: 0}})
+	}, []database.ObjectSegment{{FileID: objectID, Size: sizeBytes, Start: 0}}, &cond)
 	if err != nil {
 		_ = fs.DeleteFile(objectID)
-		log.Printf("Database error creating object: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+
+		switch {
+		case errors.Is(err, database.ErrPreconditionFailed):
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "PreconditionFailed",
+				Message:   "At least one of the preconditions you specified did not hold.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
+		case errors.Is(err, database.ErrNoSuchKey):
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "NoSuchKey",
+				Message:   "The specified key does not exist.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
+		default:
+			log.Printf("Database error creating object: %v\n", err)
+			utils.S3ErrorResponse(w, utils.S3Error{
+				Code:      "InternalError",
+				Message:   "An internal error occurred. Try again.",
+				RequestId: reqID,
+				Resource:  r.URL.Path,
+			})
+		}
 		return
 	}
 

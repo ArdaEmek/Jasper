@@ -98,7 +98,7 @@ func (s *service) SaveMultipartUploadPart(ctx context.Context, uploadID string, 
 }
 
 func (s *service) CompleteMultipartUpload(ctx context.Context, uploadID string, used map[int]string,
-	o Object, segs []ObjectSegment) (oldFiles, unused []string, err error) {
+	o Object, segs []ObjectSegment, cond *WriteCondition) (oldFiles, unused []string, err error) {
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -147,7 +147,7 @@ func (s *service) CompleteMultipartUpload(ctx context.Context, uploadID string, 
 		return nil, nil, ErrPartsChanged
 	}
 
-	oldFiles, err = replaceObjectTx(ctx, tx, o, segs)
+	oldFiles, err = replaceObjectTx(ctx, tx, o, segs, cond)
 	if err != nil {
 		return nil, nil, err
 	}

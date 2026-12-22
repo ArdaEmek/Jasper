@@ -3,7 +3,9 @@ package database
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -13,6 +15,16 @@ type ObjectSegment struct {
 	Size   int64
 	Start  int64
 }
+
+type WriteCondition struct {
+	IfMatch     string
+	IfNoneMatch string // * means the key must not exist yet
+}
+
+var (
+	ErrPreconditionFailed = errors.New("precondition failed")
+	ErrNoSuchKey          = errors.New("no such key")
+)
 
 func (s *service) GetObjectSegments(ctx context.Context, objectID string) ([]ObjectSegment, error) {
 	rows, err := s.db.Query(ctx,
@@ -27,14 +39,14 @@ func (s *service) GetObjectSegments(ctx context.Context, objectID string) ([]Obj
 	})
 }
 
-func (s *service) ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment) ([]string, error) {
+func (s *service) ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment, cond *WriteCondition) ([]string, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 
-	old, err := replaceObjectTx(ctx, tx, o, segs)
+	old, err := replaceObjectTx(ctx, tx, o, segs, cond)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +55,7 @@ func (s *service) ReplaceObject(ctx context.Context, o Object, segs []ObjectSegm
 
 // replaceObjectTx deletes any object at the key and inserts the new one with
 // its segments. It returns the replaced object's file IDs.
-func replaceObjectTx(ctx context.Context, tx pgx.Tx, o Object, segs []ObjectSegment) ([]string, error) {
+func replaceObjectTx(ctx context.Context, tx pgx.Tx, o Object, segs []ObjectSegment, cond *WriteCondition) ([]string, error) {
 	var sum int64
 	for _, sg := range segs {
 		sum += sg.Size
@@ -56,6 +68,22 @@ func replaceObjectTx(ctx context.Context, tx pgx.Tx, o Object, segs []ObjectSegm
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
 		fmt.Sprintf("%d/%s", o.BucketId, o.ObjectKey)); err != nil {
 		return nil, err
+	}
+
+	var current string
+	err := tx.QueryRow(ctx, `SELECT etag FROM objects WHERE bucket_id = $1 AND object_key = $2`,
+		o.BucketId, o.ObjectKey).Scan(&current)
+	exists := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	switch {
+	case cond.IfNoneMatch == "*" && exists:
+		return nil, ErrPreconditionFailed
+	case cond.IfMatch != "" && !exists:
+		return nil, ErrNoSuchKey
+	case cond.IfMatch != "" && strings.Trim(cond.IfMatch, `"`) != current:
+		return nil, ErrPreconditionFailed
 	}
 
 	rows, err := tx.Query(ctx, `

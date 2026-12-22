@@ -41,6 +41,17 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
+	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
+	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "NotImplemented",
+			Message:   "Only If-None-Match: * is supported",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	}
+
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
 		utils.S3ErrorResponse(w, utils.S3Error{
@@ -193,9 +204,26 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		CustomMetadata:     mu.CustomMetadata,
 		ETag:               finalEtag,
 		IsPublic:           mu.IsPublic,
-	}, segs)
+	}, segs, &cond)
 
+	// on any error the upload and its part files stay, so the client can retry
 	switch {
+	case errors.Is(err, database.ErrPreconditionFailed):
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "PreconditionFailed",
+			Message:   "At least one of the preconditions you specified did not hold.",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
+	case errors.Is(err, database.ErrNoSuchKey):
+		utils.S3ErrorResponse(w, utils.S3Error{
+			Code:      "NoSuchKey",
+			Message:   "The specified key does not exist.",
+			RequestId: reqID,
+			Resource:  r.URL.Path,
+		})
+		return
 	case errors.Is(err, database.ErrNoSuchUpload):
 		utils.S3ErrorResponse(w, utils.S3Error{
 			Code:      "NoSuchUpload",

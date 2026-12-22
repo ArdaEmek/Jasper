@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func (stubDB) ReplaceObject(context.Context, database.Object, []database.ObjectSegment) ([]string, error) {
+func (stubDB) ReplaceObject(context.Context, database.Object, []database.ObjectSegment, *database.WriteCondition) ([]string, error) {
 	return nil, nil
 }
 
