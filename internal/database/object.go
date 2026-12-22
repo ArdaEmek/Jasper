@@ -123,7 +123,7 @@ func (s *service) ListObjectsV2(
 		       content_disposition, content_language, created_at, is_public
 		FROM objects
 		WHERE bucket_id = $1
-		  AND ($2 = '' OR object_key LIKE $2 || '%')
+		  AND starts_with(object_key, $2)
 		  AND ($3 = '' OR object_key > $3)
 		ORDER BY object_key ASC
 		LIMIT $4
