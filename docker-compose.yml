@@ -7,14 +7,15 @@ services:
     restart: unless-stopped
     ports:
       - ${PORT}:${PORT}
+      - ${PORT}:${PORT}/udp
     environment:
       APP_ENV: ${APP_ENV:-local}
       HTTP3_ENABLED: ${HTTP3_ENABLED:-true}
       STORAGE_DIR: "/app/data"
       PORT: ${PORT}
       DB_HOST: "db"
-      DB_PORT: ${DB_PORT}
-      DATABASE_URL: "postgres://${DB_USERNAME}:${DB_PASSWORD}@db:${DB_PORT}/${DB_DATABASE}?search_path=${DB_SCHEMA}&sslmode=disable"
+      DB_PORT: 5432
+      DATABASE_URL: "postgres://${DB_USERNAME}:${DB_PASSWORD}@db:5432/${DB_DATABASE}?search_path=${DB_SCHEMA}&sslmode=disable"
       DB_DATABASE: ${DB_DATABASE}
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
