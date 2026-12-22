@@ -30,7 +30,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	reader := http.MaxBytesReader(w, r.Body, 2<<20) // 2MB
 	body := utils.NewIdleReader(w, reader, 30*time.Second)
 	decoder := xml.NewDecoder(body)
-	if err := decoder.Decode(&completeReq); err != nil {
+	if err := decoder.Decode(&completeReq); err != nil || len(completeReq.Parts) == 0 {
 		utils.S3ErrorResponse(w, utils.S3Error{
 			Code:      "MalformedXML",
 			Message:   "The XML that you provided was not well formed or did not validate against our published schema.",
