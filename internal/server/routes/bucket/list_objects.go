@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"cmp"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -32,7 +33,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		bucket.Id,
 		prefix,
 		continuationToken,
-		startAfter,
+		cmp.Or(startAfter, query.Get("marker")), // marker is the ListObjects v1 name for start-after
 		maxKeys,
 	)
 	if err != nil {

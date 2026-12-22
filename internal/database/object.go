@@ -117,6 +117,10 @@ func (s *service) ListObjectsV2(
 		marker = continuationToken
 	}
 
+	if maxKeys == 0 {
+		return &ListObjectsV2Result{}, nil
+	}
+
 	// Fetch maxKeys + 1 items to check for truncation
 	query := `
 		SELECT object_id, bucket_id, object_key, size_bytes, content_type, etag, 
