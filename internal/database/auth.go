@@ -1,13 +1,13 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,27 +100,18 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	method := r.Method
 	canonicalURI := r.URL.EscapedPath()
 
-	// Build canonical query, excluding X-Amz-Signature
-	var queryPairs []string
-	for key, values := range query {
-		if strings.EqualFold(key, "X-Amz-Signature") {
-			continue
-		}
-		for _, value := range values {
-			queryPairs = append(queryPairs, fmt.Sprintf("%s=%s", url.QueryEscape(key), url.QueryEscape(value)))
-		}
-	}
-	slices.Sort(queryPairs)
-	canonicalQueryString := strings.Join(queryPairs, "&")
+	// Convert spaces to %20 instead of +
+	query.Del("X-Amz-Signature")
+	canonicalQueryString := strings.ReplaceAll(query.Encode(), "+", "%20")
 
-	// X-Amz-Content-Sha256 contains the actual payload hash or "UNSIGNED-PAYLOAD"
-	payloadHash := r.Header.Get("X-Amz-Content-Sha256")
-	if payloadHash == "" {
-		payloadHash = query.Get("X-Amz-Content-Sha256")
+	defaultHash := emptyPayloadHash
+
+	// presigned URLs don't sign the body
+	if r.Header.Get("Authorization") == "" {
+		defaultHash = "UNSIGNED-PAYLOAD"
 	}
-	if payloadHash == "" {
-		payloadHash = emptyPayloadHash
-	}
+
+	payloadHash := cmp.Or(r.Header.Get("X-Amz-Content-Sha256"), query.Get("X-Amz-Content-Sha256"), defaultHash)
 
 	// Build canonical headers from signed headers
 	canonicalHeaders := buildCanonicalHeaders(r, signedHeaders)
