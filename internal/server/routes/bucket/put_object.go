@@ -1,27 +1,15 @@
 package bucket
 
 import (
-	"bytes"
 	"context"
-	"crypto/md5"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash/crc64"
-	"io"
 	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
-	"strconv"
 	"strings"
-	"time"
-
-	"github.com/klauspost/crc32"
-
-	"github.com/segmentio/ksuid"
 )
 
 func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
@@ -85,144 +73,25 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	objectID := ksuid.New().String()
-	fw, err := fs.WriteFile(objectID)
-	if err != nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
-
-	const maxBodySize = 5 << 30 // 5GB
-	bodyLimit := int64(maxBodySize)
-	if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
-		bodyLimit += maxBodySize / 64 // room for chunk size lines and signatures
-	}
-
-	if r.ContentLength > bodyLimit {
-		utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
-		return
-	}
-
-	defer fw.Abort()
-
-	hash := md5.New()
-	CRC32Hash := crc32.NewIEEE()
-	CRC64Hash := crc64.New(crc64NVME)
-	multiWriter := io.MultiWriter(fw, hash, CRC32Hash, CRC64Hash)
-
-	body := utils.NewIdleReader(w, http.MaxBytesReader(w, r.Body, bodyLimit), 30*time.Second)
-
-	var chunked *utils.ChunkedReader
-	var decodedLen int64
-	if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
-		decodedLen, err = strconv.ParseInt(r.Header.Get("X-Amz-Decoded-Content-Length"), 10, 64)
-		if err != nil || decodedLen < 0 {
-			utils.S3Fail(w, r, "MissingContentLength", "You must provide the Content-Length HTTP header.")
-			return
-		}
-
-		if decodedLen > maxBodySize {
-			utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
-			return
-		}
-
-		chunked = utils.NewChunkedReader(body)
-		body = chunked
-	}
-
-	sizeBytes, err := io.Copy(multiWriter, body)
-	if err != nil {
-		var maxBytesError *http.MaxBytesError
-
-		switch {
-		case errors.Is(err, utils.ErrBadChunk), errors.Is(err, io.ErrUnexpectedEOF):
-			utils.S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
-		case errors.As(err, &maxBytesError):
-			utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
-		case utils.ClientGone(r, err):
-			return
-		default:
-			log.Printf("Error writing file: %v\n", err)
-			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		}
-		return
-	}
-
-	if err := fw.Close(); err != nil {
-		log.Printf("Error closing file: %v\n", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
-
-	if chunked != nil && sizeBytes != decodedLen {
-		_ = fs.DeleteFile(objectID)
-		utils.S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
-		return
-	}
-
-	etag := hex.EncodeToString(hash.Sum(nil))
-	if md5Header := r.Header.Get("Content-MD5"); md5Header != "" {
-		clientMD5, err := base64.StdEncoding.DecodeString(md5Header)
-		if err != nil || len(clientMD5) != md5.Size {
-			_ = fs.DeleteFile(objectID)
-			utils.S3Fail(w, r, "InvalidDigest", "The Content-MD5 or checksum value that you specified is not valid.")
-			return
-		}
-		if !bytes.Equal(clientMD5, hash.Sum(nil)) {
-			_ = fs.DeleteFile(objectID)
-			utils.S3Fail(w, r, "BadDigest", "The Content-MD5 you specified did not match what we received.")
-			return
-		}
-	}
-
-	serverCRC32 := base64.StdEncoding.EncodeToString(CRC32Hash.Sum(nil))
-	clientCRC32 := r.Header.Get("X-Amz-Checksum-Crc32")
-	if clientCRC32 == "" {
-		if chunked != nil {
-			clientCRC32 = chunked.Trailer.Get("X-Amz-Checksum-Crc32")
-		} else {
-			clientCRC32 = query.Get("x-amz-checksum-crc32")
-		}
-	}
-
-	if clientCRC32 != "" && clientCRC32 != serverCRC32 {
-		_ = fs.DeleteFile(objectID)
-		log.Printf("CRC32 mismatch: expected %s, got %s", clientCRC32, serverCRC32)
-		utils.S3Fail(w, r, "BadDigest", "The CRC32 checksum you specified did not match the calculated checksum.")
-		return
-	}
-
-	serverCRC64 := base64.StdEncoding.EncodeToString(CRC64Hash.Sum(nil))
-	clientCRC64 := r.Header.Get("X-Amz-Checksum-Crc64nvme")
-	if clientCRC64 == "" {
-		if chunked != nil {
-			clientCRC64 = chunked.Trailer.Get("X-Amz-Checksum-Crc64nvme")
-		} else {
-			clientCRC64 = query.Get("x-amz-checksum-crc64nvme")
-		}
-	}
-
-	if clientCRC64 != "" && clientCRC64 != serverCRC64 {
-		_ = fs.DeleteFile(objectID)
-		log.Printf("CRC64NVME mismatch: expected %s, got %s", clientCRC64, serverCRC64)
-		utils.S3Fail(w, r, "BadDigest", "The CRC64NVME checksum you specified did not match the calculated checksum.")
+	saved := utils.SaveBody(w, r, fs)
+	if saved == nil {
 		return
 	}
 
 	oldFiles, err := h.db.ReplaceObject(context.WithoutCancel(r.Context()), database.Object{
-		ObjectId:           objectID,
+		ObjectId:           saved.FileID,
 		BucketId:           bucket.Id,
 		ObjectKey:          key,
-		SizeBytes:          sizeBytes,
+		SizeBytes:          saved.Size,
 		ContentType:        contentType,
 		ContentDisposition: contentDisposition,
 		ContentLanguage:    contentLanguage,
 		CustomMetadata:     customMetadata,
-		ETag:               etag,
+		ETag:               saved.ETag,
 		IsPublic:           isPublic,
-	}, []database.ObjectSegment{{FileID: objectID, Size: sizeBytes, Start: 0}}, &cond)
+	}, []database.ObjectSegment{{FileID: saved.FileID, Size: saved.Size, Start: 0}}, &cond)
 	if err != nil {
-		_ = fs.DeleteFile(objectID)
+		_ = fs.DeleteFile(saved.FileID)
 
 		switch {
 		case errors.Is(err, database.ErrPreconditionFailed):
@@ -240,7 +109,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("cleanup after overwrite: %v", err)
 	}
 
-	w.Header().Set("ETag", fmt.Sprintf("\"%s\"", etag))
-	w.Header().Set("X-Amz-Checksum-Crc32", serverCRC32)
+	w.Header().Set("ETag", fmt.Sprintf("\"%s\"", saved.ETag))
+	w.Header().Set("X-Amz-Checksum-Crc32", saved.CRC32)
 	w.WriteHeader(http.StatusOK)
 }

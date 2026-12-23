@@ -2,7 +2,6 @@ package bucket
 
 import (
 	"context"
-	"hash/crc64"
 	"log"
 	"net/http"
 	"s3/internal/database"
@@ -16,9 +15,6 @@ var unsupportedSubresources = []string{
 	"object-lock", "ownershipControls", "policy", "publicAccessBlock", "replication",
 	"requestPayment", "retention", "tagging", "versioning", "website",
 }
-
-// crc64NVME is the checksum aws-cli sends by default.
-var crc64NVME = crc64.MakeTable(0x9a6c9329ac4bc9b5)
 
 type Handler struct {
 	db database.Service
