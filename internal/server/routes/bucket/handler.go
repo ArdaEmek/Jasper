@@ -61,11 +61,7 @@ func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	utils.S3ErrorResponse(w, utils.S3Error{
-		Code:     "NotImplemented",
-		Message:  "The functionality you requested is not implemented",
-		Resource: r.URL.Path,
-	})
+	utils.S3Fail(w, r, "NotImplemented", "The functionality you requested is not implemented")
 }
 
 func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
@@ -88,13 +84,7 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 	if !isFeatureSupported(r) {
-		reqID, _ := r.Context().Value("requestID").(string)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "The functionality you requested is not implemented",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NotImplemented", "The functionality you requested is not implemented")
 		return
 	}
 
@@ -117,13 +107,7 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
 	if !isFeatureSupported(r) {
-		reqID, _ := r.Context().Value("requestID").(string)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "The functionality you requested is not implemented",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NotImplemented", "The functionality you requested is not implemented")
 		return
 	}
 
@@ -146,18 +130,12 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reqID, _ := r.Context().Value("requestID").(string)
 
 		// Check auth header
 		authHeader := r.Header.Get("Authorization")
 		querySignature := r.URL.Query().Get("X-Amz-Signature")
 		if authHeader == "" && querySignature == "" {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
 
@@ -173,66 +151,36 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if authErr != nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      authErr.Code,
-				Message:   authErr.Message,
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, authErr.Code, authErr.Message)
 			return
 		}
 
 		if user == nil || apiKey == nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
 
 		// Get Bucket
 		bucketName := r.PathValue("bucket")
 		if len(bucketName) < 3 || len(bucketName) > 63 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidBucketName",
-				Message:   "The specified bucket is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
 			return
 		}
 
 		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 		if err != nil {
 			log.Printf("Database error: %v", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 			return
 		}
 
 		if bucket == nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "NoSuchBucket",
-				Message:   "The specified bucket does not exist",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist")
 			return
 		}
 
 		if bucket.OwnerId != user.Id {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
 
@@ -247,7 +195,6 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 
 func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reqID, _ := r.Context().Value("requestID").(string)
 
 		var user *database.User
 		var apiKey *database.ApiKey
@@ -257,12 +204,7 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 		if authHeader == "" && querySignature == "" {
 			if r.URL.Query().Has("X-Amz-Credential") {
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      "AccessDenied",
-					Message:   "Access Denied",
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
+				utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 				return
 			}
 		} else {
@@ -274,22 +216,12 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			}
 
 			if authErr != nil {
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      authErr.Code,
-					Message:   authErr.Message,
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
+				utils.S3Fail(w, r, authErr.Code, authErr.Message)
 				return
 			}
 
 			if user == nil || apiKey == nil {
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      "AccessDenied",
-					Message:   "Access Denied",
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
+				utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 				return
 			}
 		}
@@ -297,44 +229,24 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		// Get Bucket
 		bucketName := r.PathValue("bucket")
 		if len(bucketName) < 3 || len(bucketName) > 63 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidBucketName",
-				Message:   "The specified bucket is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
 			return
 		}
 
 		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 		if err != nil {
 			log.Printf("Database error: %v", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 			return
 		}
 
 		if bucket == nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "NoSuchBucket",
-				Message:   "The specified bucket does not exist",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist")
 			return
 		}
 
 		if user != nil && bucket.OwnerId != user.Id {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
 

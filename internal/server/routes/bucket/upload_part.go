@@ -24,7 +24,6 @@ import (
 )
 
 func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	user, _ := r.Context().Value("user").(*database.User)
 
@@ -35,56 +34,31 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 
 	partNumber, err := strconv.Atoi(partNumberStr)
 	if err != nil || partNumber < 1 || partNumber > 10000 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidArgument",
-			Message:   "Part number must be an integer between 1 and 10000, inclusive",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidArgument", "Part number must be an integer between 1 and 10000, inclusive")
 		return
 	}
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchUpload",
-			Message:   "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
 		return
 	}
 
 	if mu.BucketName != bucket.Name || mu.ObjectKey != key || mu.UserID != user.Id {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	partID := ksuid.New().String()
 	fw, err := fs.WriteFile(partID)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
@@ -95,12 +69,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.ContentLength > bodyLimit {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "EntityTooLarge",
-			Message:   "Your proposed upload exceeds the maximum allowed size.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
 		return
 	}
 
@@ -118,22 +87,12 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
 		decodedLen, err = strconv.ParseInt(r.Header.Get("X-Amz-Decoded-Content-Length"), 10, 64)
 		if err != nil || decodedLen < 0 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "MissingContentLength",
-				Message:   "You must provide the Content-Length HTTP header.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "MissingContentLength", "You must provide the Content-Length HTTP header.")
 			return
 		}
 
 		if decodedLen > maxBodySize {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "EntityTooLarge",
-				Message:   "Your proposed upload exceeds the maximum allowed size.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
 			return
 		}
 
@@ -147,52 +106,27 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch {
 		case errors.Is(err, utils.ErrBadChunk), errors.Is(err, io.ErrUnexpectedEOF):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "IncompleteBody",
-				Message:   "You did not provide the number of bytes specified by the Content-Length HTTP header.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
 		case errors.As(err, &maxBytesError):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "EntityTooLarge",
-				Message:   "Your proposed upload exceeds the maximum allowed size.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
 		case utils.ClientGone(r, err):
 			return
 		default:
 			log.Printf("Error writing file: %v\n", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		}
 		return
 	}
 
 	if err := fw.Close(); err != nil {
 		log.Printf("Error closing file: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	if chunked != nil && sizeBytes != decodedLen {
 		_ = fs.DeleteFile(partID)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "IncompleteBody",
-			Message:   "You did not provide the number of bytes specified by the Content-Length HTTP header.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
 		return
 	}
 
@@ -201,22 +135,12 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 		clientMD5, err := base64.StdEncoding.DecodeString(md5Header)
 		if err != nil || len(clientMD5) != md5.Size {
 			_ = fs.DeleteFile(partID)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidDigest",
-				Message:   "The Content-MD5 or checksum value that you specified is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidDigest", "The Content-MD5 or checksum value that you specified is not valid.")
 			return
 		}
 		if !bytes.Equal(clientMD5, hash.Sum(nil)) {
 			_ = fs.DeleteFile(partID)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "BadDigest",
-				Message:   "The Content-MD5 you specified did not match what we received.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "BadDigest", "The Content-MD5 you specified did not match what we received.")
 			return
 		}
 	}
@@ -234,12 +158,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	if clientCRC32 != "" && clientCRC32 != serverCRC32 {
 		_ = fs.DeleteFile(partID)
 		log.Printf("CRC32 mismatch: expected %s, got %s", clientCRC32, serverCRC32)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "BadDigest",
-			Message:   "The CRC32 checksum you specified did not match the calculated checksum.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "BadDigest", "The CRC32 checksum you specified did not match the calculated checksum.")
 		return
 	}
 
@@ -256,12 +175,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	if clientCRC64 != "" && clientCRC64 != serverCRC64 {
 		_ = fs.DeleteFile(partID)
 		log.Printf("CRC64NVME mismatch: expected %s, got %s", clientCRC64, serverCRC64)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "BadDigest",
-			Message:   "The CRC64NVME checksum you specified did not match the calculated checksum.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "BadDigest", "The CRC64NVME checksum you specified did not match the calculated checksum.")
 		return
 	}
 
@@ -269,12 +183,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		_ = fs.DeleteFile(partID)
 		log.Printf("Database error saving part metadata: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 

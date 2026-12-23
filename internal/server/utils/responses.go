@@ -118,6 +118,12 @@ func S3Response(w http.ResponseWriter, data interface{}) {
 	}
 }
 
-func S3ErrorResponse(w http.ResponseWriter, e S3Error) {
-	S3Response(w, e)
+func S3Fail(w http.ResponseWriter, r *http.Request, code, message string) {
+	reqID, _ := r.Context().Value("requestID").(string)
+	S3Response(w, S3Error{
+		Code:      code,
+		Message:   message,
+		RequestId: reqID,
+		Resource:  r.URL.Path,
+	})
 }

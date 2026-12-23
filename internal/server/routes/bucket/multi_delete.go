@@ -14,17 +14,11 @@ import (
 )
 
 func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	if apiKey.PermissionLevel == "read_only" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "The provided API key has read-only permissions and cannot modify resources.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "The provided API key has read-only permissions and cannot modify resources.")
 		return
 	}
 
@@ -34,22 +28,12 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	if !r.URL.Query().Has("delete") {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidArgument",
-			Message:   "Missing required query parameter: delete",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidArgument", "Missing required query parameter: delete")
 		return
 	}
 
@@ -58,33 +42,18 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	body := utils.NewIdleReader(w, reader, 30*time.Second)
 	decoder := xml.NewDecoder(body)
 	if err := decoder.Decode(&deleteReq); err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MalformedXML",
-			Message:   "The XML that you provided was not well formed or did not validate against our published schema.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "MalformedXML", "The XML that you provided was not well formed or did not validate against our published schema.")
 		return
 	}
 
 	if len(deleteReq.Objects) == 0 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidArgument",
-			Message:   "No objects specified for deletion.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidArgument", "No objects specified for deletion.")
 		return
 	}
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 

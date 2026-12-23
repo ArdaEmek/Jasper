@@ -12,60 +12,34 @@ import (
 )
 
 func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	key := r.PathValue("key")
 	if key == "" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	objectData, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
 		log.Printf("Database error retrieving object: %v", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	if apiKey == nil && (objectData == nil || !objectData.IsPublic) {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	if objectData == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchKey",
-			Message:   "The specified key does not exist.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
 		return
 	}
 
 	if apiKey != nil && apiKey.PermissionLevel == "write_only" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
@@ -110,24 +84,14 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	dbSegs, err := h.db.GetObjectSegments(r.Context(), objectData.ObjectId)
 	if err != nil {
 		log.Printf("Database error retrieving segments for %s: %v", objectData.ObjectId, err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
@@ -140,12 +104,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	size := objectData.SizeBytes
 	if sr.Size() != size {
 		log.Printf("segment size mismatch for %s: segments=%d object=%d", objectData.ObjectId, sr.Size(), size)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
@@ -156,12 +115,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		if s, e, ok := fs.ParseRange(rangeHeader, size); ok {
 			if s >= size {
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      "InvalidRange",
-					Message:   "The requested range is not satisfiable",
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
+				utils.S3Fail(w, r, "InvalidRange", "The requested range is not satisfiable")
 				return
 			}
 			start, length = s, e-s+1

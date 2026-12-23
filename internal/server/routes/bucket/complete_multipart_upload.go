@@ -18,7 +18,6 @@ import (
 )
 
 func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	user, _ := r.Context().Value("user").(*database.User)
 
@@ -32,56 +31,31 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	body := utils.NewIdleReader(w, reader, 30*time.Second)
 	decoder := xml.NewDecoder(body)
 	if err := decoder.Decode(&completeReq); err != nil || len(completeReq.Parts) == 0 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MalformedXML",
-			Message:   "The XML that you provided was not well formed or did not validate against our published schema.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "MalformedXML", "The XML that you provided was not well formed or did not validate against our published schema.")
 		return
 	}
 
 	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
 	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "Only If-None-Match: * is supported",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NotImplemented", "Only If-None-Match: * is supported")
 		return
 	}
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchUpload",
-			Message:   "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
 		return
 	}
 
 	if mu.BucketName != bucket.Name || mu.ObjectKey != key || mu.UserID != user.Id {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	// Fetch all parts
 	dbParts, err := h.db.ListMultipartUploadParts(r.Context(), uploadID, 0, 10000)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
@@ -94,23 +68,13 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	var totalSize int64
 	for i, reqPart := range completeReq.Parts {
 		if i > 0 && reqPart.PartNumber <= completeReq.Parts[i-1].PartNumber {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidPartOrder",
-				Message:   "The list of parts was not in ascending order. The parts list must be specified in order by part number.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidPartOrder", "The list of parts was not in ascending order. The parts list must be specified in order by part number.")
 			return
 		}
 
 		dbPart, exists := dbPartsMap[reqPart.PartNumber]
 		if !exists {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidPart",
-				Message:   "One or more of the specified parts could not be found.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found.")
 			return
 		}
 
@@ -121,24 +85,14 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		}
 
 		if cleanReqETag != dbPart.ETag {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidPart",
-				Message:   "The part ETag does not match what was uploaded.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidPart", "The part ETag does not match what was uploaded.")
 			return
 		}
 
 		// Size check, parts must be > 5MB except for the last part
 		isLastPart := i == len(completeReq.Parts)-1
 		if !isLastPart && dbPart.Size < 5*1024*1024 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "EntityTooSmall",
-				Message:   "Your proposed upload is smaller than the minimum allowed object size.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "EntityTooSmall", "Your proposed upload is smaller than the minimum allowed object size.")
 			return
 		}
 
@@ -147,12 +101,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
@@ -169,12 +118,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		raw, err := hex.DecodeString(p.ETag)
 		if err != nil {
 			log.Printf("bad stored etag for part %d: %v", p.PartNumber, err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 			return
 		}
 		hash.Write(raw)
@@ -209,45 +153,20 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	// on any error the upload and its part files stay, so the client can retry
 	switch {
 	case errors.Is(err, database.ErrPreconditionFailed):
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "PreconditionFailed",
-			Message:   "At least one of the preconditions you specified did not hold.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
 		return
 	case errors.Is(err, database.ErrNoSuchKey):
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchKey",
-			Message:   "The specified key does not exist.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
 		return
 	case errors.Is(err, database.ErrNoSuchUpload):
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchUpload",
-			Message:   "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
 		return
 	case errors.Is(err, database.ErrPartsChanged):
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidPart",
-			Message:   "One or more of the specified parts could not be found.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found.")
 		return
 	case err != nil:
 		log.Printf("complete multipart upload: %v", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 

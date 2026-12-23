@@ -12,17 +12,11 @@ import (
 )
 
 func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	if apiKey.PermissionLevel == "read_only" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "The provided API key has read-only permissions and cannot modify resources.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "The provided API key has read-only permissions and cannot modify resources.")
 		return
 	}
 
@@ -32,12 +26,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
@@ -53,35 +42,20 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	key := r.PathValue("key")
 	if key == "" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
 		log.Printf("Database error getting object: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	if existingObj == nil {
 		if reqETag != "" || reqSize != "" {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "PreconditionFailed",
-				Message:   "At least one of the pre-conditions you specified did not hold",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
 			return
 		}
 
@@ -94,12 +68,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		dbETag := strings.Trim(existingObj.ETag, `"`)
 
 		if reqETag != dbETag {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "PreconditionFailed",
-				Message:   "At least one of the pre-conditions you specified did not hold",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
 			return
 		}
 	}
@@ -107,12 +76,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if reqSize != "" {
 		expectedSize, err := strconv.ParseInt(reqSize, 10, 64)
 		if err != nil || expectedSize != existingObj.SizeBytes {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "PreconditionFailed",
-				Message:   "At least one of the pre-conditions you specified did not hold",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
 			return
 		}
 	}
@@ -120,12 +84,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, key)
 	if err != nil {
 		log.Printf("Database error deleting object metadata: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "Failed to delete object",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "Failed to delete object")
 		return
 	}
 

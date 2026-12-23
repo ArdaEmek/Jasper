@@ -11,18 +11,12 @@ import (
 )
 
 func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	key := r.PathValue("key")
 	if key == "" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
@@ -35,12 +29,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 
 	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
 	if metadataSize > 2048 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MetadataTooLarge",
-			Message:   "Your system metadata exceeds the maximum allowed size (2 KB)",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your system metadata exceeds the maximum allowed size (2 KB)")
 		return
 	}
 
@@ -55,12 +44,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 	case "public-read":
 		isPublic = true
 	default:
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "Only the private and public-read ACLs are supported",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NotImplemented", "Only the private and public-read ACLs are supported")
 		return
 	}
 
@@ -76,22 +60,12 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	if customMetadataSize > 2048 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MetadataTooLarge",
-			Message:   "Your user metadata exceeds the maximum allowed size (2 KB)",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your user metadata exceeds the maximum allowed size (2 KB)")
 		return
 	}
 
 	if len(key) > 1024 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "KeyTooLongError",
-			Message:   "Your key is too long.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "KeyTooLongError", "Your key is too long.")
 		return
 	}
 
@@ -110,12 +84,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 	)
 	if err != nil {
 		log.Printf("Failed to create multipart upload DB entry: %v", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 

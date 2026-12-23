@@ -8,18 +8,12 @@ import (
 )
 
 func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 
 	// Check auth header
 	authHeader := r.Header.Get("Authorization")
 	querySignature := r.URL.Query().Get("X-Amz-Signature")
 	if authHeader == "" && querySignature == "" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
@@ -34,63 +28,33 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if authErr != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      authErr.Code,
-			Message:   authErr.Message,
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, authErr.Code, authErr.Message)
 		return
 	}
 
 	if user == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	bucketName := r.PathValue("bucket")
 	if len(bucketName) < 3 || len(bucketName) > 63 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidBucketName",
-			Message:   "The specified bucket is not valid.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
 		return
 	}
 
 	existingBucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 	if err != nil {
 		log.Printf("Database error checking bucket existence: %v", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	if existingBucket != nil {
 		if existingBucket.OwnerId == user.Id {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "BucketAlreadyOwnedByYou",
-				Message:   "Your previous request to create the named bucket succeeded and you already own it.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "BucketAlreadyOwnedByYou", "Your previous request to create the named bucket succeeded and you already own it.")
 		} else {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "BucketAlreadyExists",
-				Message:   "The requested bucket name is not available. The bucket namespace is shared by all users of the system. Specify a different name and try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "BucketAlreadyExists", "The requested bucket name is not available. The bucket namespace is shared by all users of the system. Specify a different name and try again.")
 		}
 		return
 	}
@@ -98,12 +62,7 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 	_, err = h.db.CreateBucket(r.Context(), bucketName, user.Id, "us-east-1")
 	if err != nil {
 		log.Printf("Database error creating bucket: %v", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 

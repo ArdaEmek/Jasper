@@ -26,7 +26,6 @@ import (
 
 func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 
 	key := r.PathValue("key")
@@ -39,12 +38,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
 	if metadataSize > 2048 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MetadataTooLarge",
-			Message:   "Your system metadata exceeds the maximum allowed size (2 KB)",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your system metadata exceeds the maximum allowed size (2 KB)")
 		return
 	}
 
@@ -60,12 +54,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if customMetadataSize > 2048 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MetadataTooLarge",
-			Message:   "Your user metadata exceeds the maximum allowed size (2 KB)",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your user metadata exceeds the maximum allowed size (2 KB)")
 		return
 	}
 
@@ -80,46 +69,26 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	case "public-read":
 		isPublic = true
 	default:
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "Only the private and public-read ACLs are supported",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NotImplemented", "Only the private and public-read ACLs are supported")
 		return
 	}
 
 	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
 	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "Only If-None-Match: * is supported",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NotImplemented", "Only If-None-Match: * is supported")
 		return
 	}
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	objectID := ksuid.New().String()
 	fw, err := fs.WriteFile(objectID)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
@@ -130,12 +99,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.ContentLength > bodyLimit {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "EntityTooLarge",
-			Message:   "Your proposed upload exceeds the maximum allowed size.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
 		return
 	}
 
@@ -153,22 +117,12 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") {
 		decodedLen, err = strconv.ParseInt(r.Header.Get("X-Amz-Decoded-Content-Length"), 10, 64)
 		if err != nil || decodedLen < 0 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "MissingContentLength",
-				Message:   "You must provide the Content-Length HTTP header.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "MissingContentLength", "You must provide the Content-Length HTTP header.")
 			return
 		}
 
 		if decodedLen > maxBodySize {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "EntityTooLarge",
-				Message:   "Your proposed upload exceeds the maximum allowed size.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
 			return
 		}
 
@@ -182,52 +136,27 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch {
 		case errors.Is(err, utils.ErrBadChunk), errors.Is(err, io.ErrUnexpectedEOF):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "IncompleteBody",
-				Message:   "You did not provide the number of bytes specified by the Content-Length HTTP header.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
 		case errors.As(err, &maxBytesError):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "EntityTooLarge",
-				Message:   "Your proposed upload exceeds the maximum allowed size.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size.")
 		case utils.ClientGone(r, err):
 			return
 		default:
 			log.Printf("Error writing file: %v\n", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		}
 		return
 	}
 
 	if err := fw.Close(); err != nil {
 		log.Printf("Error closing file: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	if chunked != nil && sizeBytes != decodedLen {
 		_ = fs.DeleteFile(objectID)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "IncompleteBody",
-			Message:   "You did not provide the number of bytes specified by the Content-Length HTTP header.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
 		return
 	}
 
@@ -236,22 +165,12 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		clientMD5, err := base64.StdEncoding.DecodeString(md5Header)
 		if err != nil || len(clientMD5) != md5.Size {
 			_ = fs.DeleteFile(objectID)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidDigest",
-				Message:   "The Content-MD5 or checksum value that you specified is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InvalidDigest", "The Content-MD5 or checksum value that you specified is not valid.")
 			return
 		}
 		if !bytes.Equal(clientMD5, hash.Sum(nil)) {
 			_ = fs.DeleteFile(objectID)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "BadDigest",
-				Message:   "The Content-MD5 you specified did not match what we received.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "BadDigest", "The Content-MD5 you specified did not match what we received.")
 			return
 		}
 	}
@@ -269,12 +188,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if clientCRC32 != "" && clientCRC32 != serverCRC32 {
 		_ = fs.DeleteFile(objectID)
 		log.Printf("CRC32 mismatch: expected %s, got %s", clientCRC32, serverCRC32)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "BadDigest",
-			Message:   "The CRC32 checksum you specified did not match the calculated checksum.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "BadDigest", "The CRC32 checksum you specified did not match the calculated checksum.")
 		return
 	}
 
@@ -291,12 +205,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if clientCRC64 != "" && clientCRC64 != serverCRC64 {
 		_ = fs.DeleteFile(objectID)
 		log.Printf("CRC64NVME mismatch: expected %s, got %s", clientCRC64, serverCRC64)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "BadDigest",
-			Message:   "The CRC64NVME checksum you specified did not match the calculated checksum.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "BadDigest", "The CRC64NVME checksum you specified did not match the calculated checksum.")
 		return
 	}
 
@@ -317,27 +226,12 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch {
 		case errors.Is(err, database.ErrPreconditionFailed):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "PreconditionFailed",
-				Message:   "At least one of the preconditions you specified did not hold.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
 		case errors.Is(err, database.ErrNoSuchKey):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "NoSuchKey",
-				Message:   "The specified key does not exist.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
 		default:
 			log.Printf("Database error creating object: %v\n", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		}
 		return
 	}

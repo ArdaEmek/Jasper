@@ -8,18 +8,12 @@ import (
 )
 
 func (h *Handler) listBucketsHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 
 	// Check auth header
 	authHeader := r.Header.Get("Authorization")
 	querySignature := r.URL.Query().Get("X-Amz-Signature")
 	if authHeader == "" && querySignature == "" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
@@ -34,33 +28,18 @@ func (h *Handler) listBucketsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if authErr != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      authErr.Code,
-			Message:   authErr.Message,
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, authErr.Code, authErr.Message)
 		return
 	}
 
 	if user == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	buckets, err := h.db.ListBucketsByOwnerId(r.Context(), user.Id)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
