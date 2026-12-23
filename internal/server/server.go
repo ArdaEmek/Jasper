@@ -69,10 +69,11 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	var http3Server *http3.Server
 	if utils.IsHTTP3Enabled {
 		http3Server = &http3.Server{
-			Addr:       fmt.Sprintf(":%d", NewServer.port),
-			Handler:    NewServer.RegisterRoutes(),
-			TLSConfig:  http3.ConfigureTLSConfig(tlsConfig),
-			QUICConfig: &quic.Config{},
+			Addr:              fmt.Sprintf(":%d", NewServer.port),
+			Handler:           NewServer.RegisterRoutes(),
+			TLSConfig:         http3.ConfigureTLSConfig(tlsConfig),
+			ReadHeaderTimeout: 10 * time.Second,
+			QUICConfig:        &quic.Config{},
 		}
 		NewServer.http3Server = http3Server
 	}

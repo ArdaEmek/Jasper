@@ -24,7 +24,7 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 
 ### Prerequisites
 
-- [Go 1.27.3+](https://golang.org/dl/)
+- [Go 1.27.5+](https://golang.org/dl/)
 - [Docker](https://www.docker.com/get-started) (optional, for containerized deployment)
 - [Make](https://www.gnu.org/software/make/)
 - [OpenSSL](https://www.openssl.org/) (for generating TLS certificates)
