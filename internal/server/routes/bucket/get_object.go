@@ -8,6 +8,7 @@ import (
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -42,6 +43,13 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// checked before the headers below, so the error isn't cached like the file
+	ifMatchHeader := r.Header.Get("If-Match")
+	if ifMatchHeader != "" && !checkEtag(ifMatchHeader, objectData.ETag) {
+		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
+		return
+	}
+
 	if objectData.ContentType != "" {
 		w.Header().Set("Content-Type", objectData.ContentType)
 	}
@@ -72,6 +80,12 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// Set custom metadata headers
 	for metaKey, metaValue := range objectData.CustomMetadata {
 		w.Header().Set("x-amz-meta-"+metaKey, metaValue)
+	}
+
+	ifNoneMatchHeader := r.Header.Get("If-None-Match")
+	if ifNoneMatchHeader != "" && checkEtag(ifNoneMatchHeader, objectData.ETag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
 	}
 
 	// Return headers if method is HEAD
@@ -109,7 +123,9 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	start, length := int64(0), size
 	status := http.StatusOK
 
-	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+	ifRange := r.Header.Get("If-Range")
+	rangeHeader := r.Header.Get("Range")
+	if rangeHeader != "" && (ifRange == "" || ifRange == w.Header().Get("ETag")) {
 		if s, e, ok := fs.ParseRange(rangeHeader, size); ok {
 			if s >= size {
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
@@ -133,4 +149,14 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if err := sr.WriteRange(w, start, length); err != nil && !utils.ClientGone(r, err) {
 		log.Printf("Error streaming %s to client: %v", objectData.ObjectId, err)
 	}
+}
+
+func checkEtag(header, etag string) bool {
+	for v := range strings.SplitSeq(header, ",") {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "W/")
+		if v == "*" || strings.Trim(v, `"`) == etag {
+			return true
+		}
+	}
+	return false
 }
