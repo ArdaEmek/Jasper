@@ -70,18 +70,20 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	fs := filesystem.GetInstance()
+	if fs == nil {
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		return
+	}
+
 	files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, key)
 	if err != nil {
 		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
-	fs := filesystem.GetInstance()
-	if fs != nil {
-		err := fs.DeleteFiles(files)
-		if err != nil {
-			log.Printf("Failed to physically delete file %s: %v", existingObj.ObjectId, err)
-		}
+	if err := fs.DeleteFiles(files); err != nil {
+		log.Printf("Failed to physically delete file %s: %v", existingObj.ObjectId, err)
 	}
 
 	w.WriteHeader(http.StatusNoContent)
