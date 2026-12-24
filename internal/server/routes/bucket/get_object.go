@@ -45,7 +45,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// checked before the headers below, so the error isn't cached like the file
 	ifMatchHeader := r.Header.Get("If-Match")
-	if ifMatchHeader != "" && !checkEtag(ifMatchHeader, objectData.ETag) {
+	if ifMatchHeader != "" && !isEtagMatching(ifMatchHeader, objectData.ETag) {
 		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 		return
 	}
@@ -83,7 +83,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ifNoneMatchHeader := r.Header.Get("If-None-Match")
-	if ifNoneMatchHeader != "" && checkEtag(ifNoneMatchHeader, objectData.ETag) {
+	if ifNoneMatchHeader != "" && isEtagMatching(ifNoneMatchHeader, objectData.ETag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -115,7 +115,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	size := objectData.SizeBytes
 	if sr.Size() != size {
-		log.Printf("segment size mismatch for %s: segments=%d object=%d", objectData.ObjectId, sr.Size(), size)
+		log.Printf("Segment size mismatch for %s: segments=%d object=%d", objectData.ObjectId, sr.Size(), size)
 		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
@@ -151,7 +151,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func checkEtag(header, etag string) bool {
+func isEtagMatching(header, etag string) bool {
 	for v := range strings.SplitSeq(header, ",") {
 		v = strings.TrimPrefix(strings.TrimSpace(v), "W/")
 		if v == "*" || strings.Trim(v, `"`) == etag {

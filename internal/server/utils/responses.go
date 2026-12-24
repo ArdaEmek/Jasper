@@ -22,7 +22,7 @@ func ErrorResponse(w http.ResponseWriter, message string, status int) {
 	}
 }
 
-func SuccessResponse(w http.ResponseWriter, data interface{}, status int) error {
+func SuccessResponse(w http.ResponseWriter, data any, status int) error {
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -92,7 +92,7 @@ var s3StatusMap = map[string]int{
 	"NotImplemented": http.StatusNotImplemented,
 }
 
-func S3Response(w http.ResponseWriter, data interface{}) {
+func S3Response(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "application/xml")
 
 	statusCode := http.StatusOK

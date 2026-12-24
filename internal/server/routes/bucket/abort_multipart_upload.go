@@ -48,7 +48,7 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	// Deleting parts
 	if err := fs.DeleteFiles(files); err != nil {
-		log.Printf("cleanup of aborted upload %s: %v", uploadID, err)
+		log.Printf("Failed to delete files of aborted upload %s: %v", uploadID, err)
 	}
 
 	w.WriteHeader(http.StatusNoContent)

@@ -22,6 +22,7 @@ How code in Jasper is written. Follow this for new code. Old code that differs i
 
 - Lowercase with underscores: `put_object.go`, `save_body.go`.
 - S3 handlers are named after the S3 operation, action first: `GetBucketLocation` is in `get_bucket_location.go`.
+- Deleting objects uses the short form `del`: `del_object.go`, `delObjectHandler`.
 - Tests are named after the behavior: `conditional_read_test.go`, `upload_limit_test.go`.
 - Migrations are created with `dbmate new`, action first: `add_object_segments`. Always write both `migrate:up` and `migrate:down`. Never edit a migration that is already released.
 
@@ -133,14 +134,7 @@ Don't copy these:
 
 | Now | Should be |
 |-----|-----------|
-| `del_object.go`, `delObjectHandler` | `delete_object.go`, `deleteObjectHandler` |
-| `multi_delete.go`, `multiDeleteHandler` | `delete_objects.go`, `deleteObjectsHandler` |
-| `BucketLocationResponse` | `GetBucketLocationResponse` |
-| `checkEtag` | `isEtagMatching`, because it returns a bool |
-| `jsonData`, `postApiKeyData` in `admin` | `userGetRequest`, `apiKeyPostRequest` |
 | `Id`, `UserId`, `bucketId` in Go names | `ID`, `UserID`, `bucketID` |
 | `GetObjectByKey`, `GetBucketByName` return `nil, nil` when nothing is found | An `Err...` value |
-| Status `200` and `201` in `admin` | `http.StatusOK`, `http.StatusCreated` |
-| `log.Printf` with `\n` at the end, or a lowercase start | See [Errors and logs](#errors-and-logs) |
 | `interface{}` | `any` |
 | Login check copied into 5 places | One shared function |

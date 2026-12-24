@@ -80,7 +80,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if fs != nil {
 		err := fs.DeleteFiles(files)
 		if err != nil {
-			log.Printf("Failed to physically delete file %s: %v\n", existingObj.ObjectId, err)
+			log.Printf("Failed to physically delete file %s: %v", existingObj.ObjectId, err)
 		}
 	}
 

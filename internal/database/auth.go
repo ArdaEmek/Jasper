@@ -71,7 +71,7 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 	accessKey := strings.Split(creds, "/")[0]
 	user, apiKey, err := s.GetUserByApiKey(ctx, accessKey)
 	if err != nil {
-		log.Printf("get api key: %v", err)
+		log.Printf("Failed to get API key: %v", err)
 		return nil, nil, &AuthError{"InternalError", "An internal error occurred. Try again."}
 	}
 
@@ -246,10 +246,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 		return nil, nil, &AuthError{"InvalidArgument", "Missing Authorization header"}
 	}
 
-	dateStr := r.Header.Get("X-Amz-Date")
-	if dateStr == "" {
-		dateStr = r.Header.Get("Date")
-	}
+	dateStr := cmp.Or(r.Header.Get("X-Amz-Date"), r.Header.Get("Date"))
 	if dateStr == "" {
 		return nil, nil, &AuthError{"InvalidArgument", "Missing date header"}
 	}
@@ -280,7 +277,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 
 	user, apiKey, err := s.GetUserByApiKey(ctx, accessKey)
 	if err != nil {
-		log.Printf("get api key: %v", err)
+		log.Printf("Failed to get API key: %v", err)
 		return nil, nil, &AuthError{"InternalError", "An internal error occurred. Try again."}
 	}
 

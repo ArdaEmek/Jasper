@@ -113,7 +113,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 		raw, err := hex.DecodeString(p.ETag)
 		if err != nil {
-			log.Printf("bad stored etag for part %d: %v", p.PartNumber, err)
+			log.Printf("Bad stored ETag for part %d: %v", p.PartNumber, err)
 			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 			return
 		}
@@ -153,10 +153,10 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	}
 
 	if err := fs.DeleteFiles(replacedFiles); err != nil {
-		log.Printf("cleanup of replaced files: %v", err)
+		log.Printf("Failed to delete replaced files: %v", err)
 	}
 	if err := fs.DeleteFiles(unused); err != nil {
-		log.Printf("cleanup of unused files: %v", err)
+		log.Printf("Failed to delete unused files: %v", err)
 	}
 
 	locationURL := fmt.Sprintf("http://%s/%s/%s", r.Host, bucket.Name, key)

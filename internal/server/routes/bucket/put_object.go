@@ -89,7 +89,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := fs.DeleteFiles(oldFiles); err != nil {
-		log.Printf("cleanup after overwrite: %v", err)
+		log.Printf("Failed to delete replaced files: %v", err)
 	}
 
 	w.Header().Set("ETag", `"`+saved.ETag+`"`)

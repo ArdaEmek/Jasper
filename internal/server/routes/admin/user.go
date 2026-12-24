@@ -47,7 +47,7 @@ func (h *Handler) userGET(w http.ResponseWriter, r *http.Request) {
 		Email: res.Email,
 	}
 
-	utils.SuccessResponse(w, response, 200)
+	utils.SuccessResponse(w, response, http.StatusOK)
 }
 
 func (h *Handler) userPOST(w http.ResponseWriter, r *http.Request) {
@@ -96,5 +96,5 @@ func (h *Handler) userPOST(w http.ResponseWriter, r *http.Request) {
 		"id":      strconv.Itoa(user.Id),
 	}
 
-	utils.SuccessResponse(w, res, 201)
+	utils.SuccessResponse(w, res, http.StatusCreated)
 }

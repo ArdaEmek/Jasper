@@ -52,7 +52,7 @@ func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Query().Has("delete") {
-		h.middleware(h.multiDeleteHandler)(w, r)
+		h.middleware(h.delObjectsHandler)(w, r)
 		return
 	}
 

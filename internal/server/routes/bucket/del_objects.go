@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
@@ -68,7 +68,7 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 
 		existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, obj.Key)
 		if err != nil {
-			log.Printf("Database error getting object: %v\n", err)
+			log.Printf("Database error getting object: %v", err)
 			errors = append(errors, utils.DeleteError{
 				Key:     obj.Key,
 				Code:    "InternalError",
@@ -112,7 +112,7 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 
 		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, obj.Key)
 		if err != nil {
-			log.Printf("Database error deleting object metadata: %v\n", err)
+			log.Printf("Database error deleting object metadata: %v", err)
 			errors = append(errors, utils.DeleteError{
 				Key:     obj.Key,
 				Code:    "InternalError",
@@ -122,7 +122,7 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := fs.DeleteFiles(files); err != nil {
-			log.Printf("cleanup of deleted object files: %v", err)
+			log.Printf("Failed to delete object files: %v", err)
 		}
 
 		if !deleteReq.Quiet {

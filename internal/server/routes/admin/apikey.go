@@ -5,13 +5,14 @@ import (
 	"log"
 	"net/http"
 	"s3/internal/server/utils"
+	"time"
 )
 
 type apiKeyGetRequest struct {
 	Id int `json:"id"`
 }
 
-type postApiKeyData struct {
+type apiKeyPostRequest struct {
 	UserId          int    `json:"user_id"`
 	PermissionLevel string `json:"permission_level"`
 }
@@ -50,16 +51,16 @@ func (h *Handler) apikeyGET(w http.ResponseWriter, r *http.Request) {
 			AccessKey:       key.AccessKey,
 			SecretKey:       key.SecretKey,
 			PermissionLevel: key.PermissionLevel,
-			CreatedAt:       key.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			CreatedAt:       key.CreatedAt.Format(time.RFC3339),
 		})
 	}
 
-	utils.SuccessResponse(w, resKeys, 200)
+	utils.SuccessResponse(w, resKeys, http.StatusOK)
 }
 
 func (h *Handler) apikeyPOST(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(r.Body)
-	var data postApiKeyData
+	var data apiKeyPostRequest
 	err := decoder.Decode(&data)
 	if err != nil {
 		log.Printf("Error occurred while reading JSON data: %v", err)
@@ -86,8 +87,8 @@ func (h *Handler) apikeyPOST(w http.ResponseWriter, r *http.Request) {
 		AccessKey:       apiKey.AccessKey,
 		SecretKey:       apiKey.SecretKey,
 		PermissionLevel: apiKey.PermissionLevel,
-		CreatedAt:       apiKey.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		CreatedAt:       apiKey.CreatedAt.Format(time.RFC3339),
 	}
 
-	utils.SuccessResponse(w, res, 201)
+	utils.SuccessResponse(w, res, http.StatusCreated)
 }

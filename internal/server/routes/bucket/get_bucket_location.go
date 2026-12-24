@@ -6,5 +6,5 @@ import (
 )
 
 func (h *Handler) getBucketLocationHandler(w http.ResponseWriter, r *http.Request) {
-	utils.S3Response(w, utils.BucketLocationResponse{})
+	utils.S3Response(w, utils.GetBucketLocationResponse{})
 }

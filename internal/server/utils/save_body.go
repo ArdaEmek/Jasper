@@ -89,7 +89,7 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 		case ClientGone(r, err):
 			return nil
 		default:
-			log.Printf("Error writing file: %v\n", err)
+			log.Printf("Error writing file: %v", err)
 			S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		}
 		return nil
@@ -139,7 +139,7 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 	}
 
 	if err := fw.Close(); err != nil {
-		log.Printf("Error closing file: %v\n", err)
+		log.Printf("Error closing file: %v", err)
 		S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return nil
 	}
