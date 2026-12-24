@@ -121,6 +121,7 @@ func S3Response(w http.ResponseWriter, data interface{}) {
 }
 
 func S3Fail(w http.ResponseWriter, r *http.Request, code, message string) {
+	w.Header().Set("Cache-Control", "no-store")
 	reqID, _ := r.Context().Value("requestID").(string)
 	S3Response(w, S3Error{
 		Code:      code,
