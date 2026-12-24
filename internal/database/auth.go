@@ -106,6 +106,12 @@ func isEveryAmzHeaderSigned(r *http.Request, signedHeaders string) bool {
 	signed := strings.Split(strings.ToLower(signedHeaders), ";")
 	for name := range r.Header {
 		name = strings.ToLower(name)
+
+		// Always signed therefore official S3 lets clients skip it
+		if name == "x-amz-content-sha256" {
+			continue
+		}
+
 		if strings.HasPrefix(name, "x-amz-") && !slices.Contains(signed, name) {
 			return false
 		}

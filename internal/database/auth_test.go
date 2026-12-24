@@ -63,6 +63,7 @@ func TestIsEveryAmzHeaderSigned(t *testing.T) {
 		{"not signed", "X-Amz-Acl", "host", false},
 		{"metadata not signed", "X-Amz-Meta-Author", "host;x-amz-acl", false},
 		{"similar name signed", "X-Amz-Acl", "host;x-amz-acl-other", false},
+		{"body hash not signed", "X-Amz-Content-Sha256", "host", true},
 	}
 
 	for _, c := range cases {
