@@ -190,7 +190,7 @@ func buildCanonicalHeaders(r *http.Request, signedHeaders string) string {
 			headerValue = r.Header.Get(headerName)
 		}
 
-		headerLine := fmt.Sprintf("%s:%s", lowerHeaderName, strings.TrimSpace(headerValue))
+		headerLine := fmt.Sprintf("%s:%s", lowerHeaderName, strings.Join(strings.Fields(headerValue), " "))
 		headerLines = append(headerLines, headerLine)
 	}
 	slices.Sort(headerLines)

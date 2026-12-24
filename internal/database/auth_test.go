@@ -73,3 +73,12 @@ func TestIsEveryAmzHeaderSigned(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalHeaderSpaces(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPut, "/bkt/k", nil)
+	r.Header.Set("Content-Disposition", "  my  file.pdf ")
+	want := "content-disposition:my file.pdf\n"
+	if got := buildCanonicalHeaders(r, "content-disposition"); got != want {
+		t.Errorf("want %q, got %q", want, got)
+	}
+}
