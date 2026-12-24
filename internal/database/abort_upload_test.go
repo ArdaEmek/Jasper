@@ -71,3 +71,19 @@ func TestAbortMultipartUpload(t *testing.T) {
 		t.Errorf("want ErrNoSuchUpload, got %v", err)
 	}
 }
+
+// A part that was still being sent when its upload was aborted used to end in 500 InternalError.
+func TestSavePartAfterAbort(t *testing.T) {
+	s, _ := newTestDB(t)
+	ctx := context.Background()
+	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteMultipartUpload(ctx, "up"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.SaveMultipartUploadPart(ctx, "up", 1, "etag", 1, "part"); !errors.Is(err, ErrNoSuchUpload) {
+		t.Errorf("want ErrNoSuchUpload, got %v", err)
+	}
+}

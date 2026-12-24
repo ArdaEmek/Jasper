@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type MultipartUpload struct {
@@ -97,6 +98,12 @@ func (s *service) SaveMultipartUploadPart(ctx context.Context, uploadID string, 
 
 	var oldFileID *string
 	err := s.db.QueryRow(ctx, query, uploadID, partNumber, etag, size, fileID).Scan(&oldFileID)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // The upload was aborted or completed meanwhile
+		return nil, ErrNoSuchUpload
+	}
+
 	return oldFileID, err
 }
 
@@ -194,7 +201,7 @@ func (s *service) ListMultipartUploadParts(ctx context.Context, uploadID string,
 	return parts, nil
 }
 
-// The lock stops an abort from returning files
+// Locks the uploads so a parallel completion cant create ghost files
 func (s *service) DeleteMultipartUpload(ctx context.Context, uploadID string) ([]string, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
