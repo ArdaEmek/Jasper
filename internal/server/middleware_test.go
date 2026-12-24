@@ -33,3 +33,21 @@ func TestBodyReadDeadline(t *testing.T) {
 		}
 	}
 }
+
+// Browsers used to block every metadata header except X-Amz-Meta-Unique-Id.
+func TestCORSHeaders(t *testing.T) {
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	h := (&Server{}).corsMiddleware(next)
+	cases := []struct{ method, header, want string }{
+		{http.MethodOptions, "Access-Control-Allow-Headers", "*, Authorization"}, // * doesn't include Authorization
+		{http.MethodGet, "Access-Control-Expose-Headers", "*"},
+	}
+
+	for _, c := range cases {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(c.method, "/bkt/k", nil))
+		if got := w.Header().Get(c.header); got != c.want {
+			t.Errorf("%s %s: want %q, got %q", c.method, c.header, c.want, got)
+		}
+	}
+}
