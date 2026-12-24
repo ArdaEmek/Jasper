@@ -124,14 +124,7 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	query.Del("X-Amz-Signature")
 	canonicalQueryString := strings.ReplaceAll(query.Encode(), "+", "%20")
 
-	defaultHash := emptyPayloadHash
-
-	// presigned URLs don't sign the body
-	if r.Header.Get("Authorization") == "" {
-		defaultHash = "UNSIGNED-PAYLOAD"
-	}
-
-	payloadHash := cmp.Or(r.Header.Get("X-Amz-Content-Sha256"), query.Get("X-Amz-Content-Sha256"), defaultHash)
+	payloadHash, _ := PayloadHash(r)
 
 	// Build canonical headers from signed headers
 	canonicalHeaders := buildCanonicalHeaders(r, signedHeaders)
@@ -222,6 +215,7 @@ func hmacSHA256(key, data string) string {
 	h.Write([]byte(data))
 	return string(h.Sum(nil))
 }
+
 func hmacHexSHA256(key, data string) string {
 	h := hmac.New(sha256.New, []byte(key))
 	h.Write([]byte(data))
@@ -238,6 +232,20 @@ func extractAuthParam(authHeader, key string) string {
 	}
 
 	return ""
+}
+
+// PayloadHash returns the body hash used in the signature
+// Returns false if the client didn't sign the body
+func PayloadHash(r *http.Request) (string, bool) {
+	defaultHash := emptyPayloadHash
+
+	// Presigned URLs don't sign the body
+	if r.Header.Get("Authorization") == "" {
+		defaultHash = "UNSIGNED-PAYLOAD"
+	}
+
+	hash := cmp.Or(r.Header.Get("X-Amz-Content-Sha256"), r.URL.Query().Get("X-Amz-Content-Sha256"), defaultHash)
+	return hash, hash != "UNSIGNED-PAYLOAD" && !strings.HasPrefix(hash, "STREAMING-")
 }
 
 func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*User, *ApiKey, *AuthError) {

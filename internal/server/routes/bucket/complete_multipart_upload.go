@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	"encoding/xml"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 	"strings"
-	"time"
 
 	"github.com/segmentio/ksuid"
 )
@@ -27,10 +25,11 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	// Parse XML Payload
 	var completeReq utils.CompleteMultipartUploadRequest
-	reader := http.MaxBytesReader(w, r.Body, 2<<20) // 2MB
-	body := utils.NewIdleReader(w, reader, 30*time.Second)
-	decoder := xml.NewDecoder(body)
-	if err := decoder.Decode(&completeReq); err != nil || len(completeReq.Parts) == 0 {
+	if !utils.ReadXMLBody(w, r, &completeReq) {
+		return
+	}
+
+	if len(completeReq.Parts) == 0 {
 		utils.S3Fail(w, r, "MalformedXML", "The XML that you provided was not well formed or did not validate against our published schema.")
 		return
 	}
@@ -121,14 +120,17 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	}
 
 	finalEtag := fmt.Sprintf("%s-%d", hex.EncodeToString(hash.Sum(nil)), len(completeReq.Parts))
+
 	contentType := "application/octet-stream"
 	if mu.ContentType != nil && *mu.ContentType != "" {
 		contentType = *mu.ContentType
 	}
+
 	contentDisp, contentLang := "", ""
 	if mu.ContentDisposition != nil {
 		contentDisp = *mu.ContentDisposition
 	}
+
 	if mu.ContentLanguage != nil {
 		contentLang = *mu.ContentLanguage
 	}
@@ -155,6 +157,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	if err := fs.DeleteFiles(replacedFiles); err != nil {
 		log.Printf("Failed to delete replaced files: %v", err)
 	}
+
 	if err := fs.DeleteFiles(unused); err != nil {
 		log.Printf("Failed to delete unused files: %v", err)
 	}

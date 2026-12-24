@@ -3,7 +3,6 @@ package bucket
 import (
 	"cmp"
 	"context"
-	"encoding/xml"
 	"log"
 	"net/http"
 	"s3/internal/database"
@@ -11,7 +10,6 @@ import (
 	"s3/internal/server/utils"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
@@ -35,11 +33,7 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var deleteReq utils.DeleteObjectsRequest
-	reader := http.MaxBytesReader(w, r.Body, 2<<20) // 2MB
-	body := utils.NewIdleReader(w, reader, 30*time.Second)
-	decoder := xml.NewDecoder(body)
-	if err := decoder.Decode(&deleteReq); err != nil {
-		utils.S3Fail(w, r, "MalformedXML", "The XML that you provided was not well formed or did not validate against our published schema.")
+	if !utils.ReadXMLBody(w, r, &deleteReq) {
 		return
 	}
 

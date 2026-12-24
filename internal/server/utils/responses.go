@@ -55,20 +55,21 @@ var s3StatusMap = map[string]int{
 	"InvalidToken":          http.StatusForbidden,
 
 	// 400 - Bad Request
-	"InvalidBucketName": http.StatusBadRequest,
-	"InvalidArgument":   http.StatusBadRequest,
-	"InvalidDigest":     http.StatusBadRequest, // Checksum mismatch
-	"BadDigest":         http.StatusBadRequest, // Checksum mismatch
-	"EntityTooLarge":    http.StatusBadRequest, // File exceeds max size
-	"EntityTooSmall":    http.StatusBadRequest,
-	"IncompleteBody":    http.StatusBadRequest,
-	"MalformedXML":      http.StatusBadRequest,
-	"ExpiredToken":      http.StatusBadRequest,
-	"InvalidURI":        http.StatusBadRequest,
-	"MetadataTooLarge":  http.StatusBadRequest,
-	"KeyTooLongError":   http.StatusBadRequest,
-	"InvalidPartOrder":  http.StatusBadRequest,
-	"InvalidPart":       http.StatusBadRequest,
+	"InvalidBucketName":         http.StatusBadRequest,
+	"InvalidArgument":           http.StatusBadRequest,
+	"InvalidDigest":             http.StatusBadRequest, // Checksum mismatch
+	"BadDigest":                 http.StatusBadRequest, // Checksum mismatch
+	"XAmzContentSHA256Mismatch": http.StatusBadRequest,
+	"EntityTooLarge":            http.StatusBadRequest, // File exceeds max size
+	"EntityTooSmall":            http.StatusBadRequest,
+	"IncompleteBody":            http.StatusBadRequest,
+	"MalformedXML":              http.StatusBadRequest,
+	"ExpiredToken":              http.StatusBadRequest,
+	"InvalidURI":                http.StatusBadRequest,
+	"MetadataTooLarge":          http.StatusBadRequest,
+	"KeyTooLongError":           http.StatusBadRequest,
+	"InvalidPartOrder":          http.StatusBadRequest,
+	"InvalidPart":               http.StatusBadRequest,
 
 	// 409 - Conflict
 	"BucketNotEmpty":          http.StatusConflict,

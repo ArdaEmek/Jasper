@@ -83,7 +83,7 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 - Database error: `utils.S3HandleDBError(w, r, err)`. Add new `Err...` values there.
 - Use the message from the [S3 error list](https://docs.aws.amazon.com/AmazonS3/latest/developerguide/ErrorResponses.html), word for word. Write your own only if S3 has none.
 - Success with XML: `utils.S3Response`. Admin routes answer JSON with `utils.SuccessResponse` and `utils.ErrorResponse`.
-- Save request bodies with `utils.SaveBody`. Read other bodies through `http.MaxBytesReader` and `utils.NewIdleReader`.
+- Save request bodies with `utils.SaveBody` and read XML bodies with `utils.ReadXMLBody`; both check the signed hash. Read other bodies through `http.MaxBytesReader` and `utils.NewIdleReader`.
 - Database writes that must finish use `context.WithoutCancel(r.Context())`, so a client that disconnects can't stop them halfway.
 - Check that `filesystem.GetInstance()` isn't nil **before** you change the database.
 

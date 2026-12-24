@@ -3,6 +3,7 @@ package utils
 import (
 	"bytes"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"s3/internal/database"
 	"s3/internal/filesystem"
 	"strconv"
 	"strings"
@@ -56,6 +58,11 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 	crc32Hash := crc32.NewIEEE()
 	crc64Hash := crc64.New(crc64NVME)
 	multiWriter := io.MultiWriter(fw, md5Hash, crc32Hash, crc64Hash)
+	signedHash, isBodySigned := database.PayloadHash(r)
+	sha256Hash := sha256.New()
+	if isBodySigned {
+		multiWriter = io.MultiWriter(multiWriter, sha256Hash)
+	}
 
 	body := NewIdleReader(w, http.MaxBytesReader(w, r.Body, bodyLimit), 30*time.Second)
 
@@ -97,6 +104,11 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 
 	if chunked != nil && size != decodedLen {
 		S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
+		return nil
+	}
+
+	if isBodySigned && !strings.EqualFold(signedHash, hex.EncodeToString(sha256Hash.Sum(nil))) {
+		S3Fail(w, r, "XAmzContentSHA256Mismatch", "The provided 'x-amz-content-sha256' header does not match what was computed.")
 		return nil
 	}
 

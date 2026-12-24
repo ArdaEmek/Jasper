@@ -10,6 +10,7 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - **Public and private objects** — objects are private by default; `x-amz-acl: public-read` makes an object readable without credentials
 - **Instant multipart completion** — parts are kept as separate files and served as one logical object (no data copying)
 - **Bounded uploads** — `PutObject` and `UploadPart` accept bodies up to 5 GiB
+- **Signed bodies** — the SHA-256 in `x-amz-content-sha256` is compared with the received body; on a mismatch nothing is stored or deleted
 - **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 or CRC64NVME checksums) are decoded; chunk signatures are not verified yet
 - **Conditional writes** — `If-None-Match: *` and `If-Match` are honored on `PutObject` and `CompleteMultipartUpload`
 - **Timeout protection** — request and streaming timeouts are enforced where supported
