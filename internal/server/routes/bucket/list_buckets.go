@@ -39,7 +39,7 @@ func (h *Handler) listBucketsHandler(w http.ResponseWriter, r *http.Request) {
 
 	buckets, err := h.db.ListBucketsByOwnerId(r.Context(), user.Id)
 	if err != nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -69,7 +70,12 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 	// Extract access key and fetch user/apikey
 	accessKey := strings.Split(creds, "/")[0]
 	user, apiKey, err := s.GetUserByApiKey(ctx, accessKey)
-	if err != nil || user == nil || apiKey == nil {
+	if err != nil {
+		log.Printf("get api key: %v", err)
+		return nil, nil, &AuthError{"InternalError", "An internal error occurred. Try again."}
+	}
+
+	if user == nil || apiKey == nil {
 		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist"}
 	}
 
@@ -259,7 +265,12 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 	accessKey := strings.Split(credentialScope, "/")[0]
 
 	user, apiKey, err := s.GetUserByApiKey(ctx, accessKey)
-	if err != nil || user == nil {
+	if err != nil {
+		log.Printf("get api key: %v", err)
+		return nil, nil, &AuthError{"InternalError", "An internal error occurred. Try again."}
+	}
+
+	if user == nil || apiKey == nil {
 		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist"}
 	}
 

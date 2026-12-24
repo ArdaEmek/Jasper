@@ -2,7 +2,6 @@ package bucket
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -165,8 +164,7 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 
 		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 		if err != nil {
-			log.Printf("Database error: %v", err)
-			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+			utils.S3HandleDBError(w, r, err)
 			return
 		}
 
@@ -231,8 +229,7 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 		if err != nil {
-			log.Printf("Database error: %v", err)
-			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+			utils.S3HandleDBError(w, r, err)
 			return
 		}
 

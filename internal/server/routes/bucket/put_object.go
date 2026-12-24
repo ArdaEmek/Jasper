@@ -2,7 +2,6 @@ package bucket
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -92,16 +91,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}, []database.ObjectSegment{{FileID: saved.FileID, Size: saved.Size, Start: 0}}, &cond)
 	if err != nil {
 		_ = fs.DeleteFile(saved.FileID)
-
-		switch {
-		case errors.Is(err, database.ErrPreconditionFailed):
-			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
-		case errors.Is(err, database.ErrNoSuchKey):
-			utils.S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
-		default:
-			log.Printf("Database error creating object: %v\n", err)
-			utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		}
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

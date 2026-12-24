@@ -1,7 +1,6 @@
 package bucket
 
 import (
-	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -83,8 +82,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 		isPublic,
 	)
 	if err != nil {
-		log.Printf("Failed to create multipart upload DB entry: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

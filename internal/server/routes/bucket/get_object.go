@@ -23,8 +23,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	objectData, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
-		log.Printf("Database error retrieving object: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -90,8 +89,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	dbSegs, err := h.db.GetObjectSegments(r.Context(), objectData.ObjectId)
 	if err != nil {
-		log.Printf("Database error retrieving segments for %s: %v", objectData.ObjectId, err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

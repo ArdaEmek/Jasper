@@ -31,7 +31,7 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -43,7 +43,7 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 	// Fetch maxParts + 1 to determine if truncated
 	dbParts, err := h.db.ListMultipartUploadParts(r.Context(), uploadID, partNumberMarker, maxParts+1)
 	if err != nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

@@ -1,7 +1,6 @@
 package bucket
 
 import (
-	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -45,8 +44,7 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	existingBucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 	if err != nil {
-		log.Printf("Database error checking bucket existence: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -61,8 +59,7 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	_, err = h.db.CreateBucket(r.Context(), bucketName, user.Id, "us-east-1")
 	if err != nil {
-		log.Printf("Database error creating bucket: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

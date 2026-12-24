@@ -2,14 +2,11 @@ package bucket
 
 import (
 	"context"
-	"errors"
 	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
@@ -28,12 +25,7 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	// 1. Verify the upload exists and belongs to this bucket/key/user
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
-			return
-		}
-		log.Printf("get multipart upload %s: %v", uploadID, err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -44,8 +36,7 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	files, err := h.db.DeleteMultipartUpload(context.WithoutCancel(r.Context()), uploadID)
 	if err != nil {
-		log.Printf("delete multipart upload %s: %v", uploadID, err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

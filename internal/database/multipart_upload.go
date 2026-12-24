@@ -68,6 +68,9 @@ func (s *service) GetMultipartUpload(ctx context.Context, uploadID string) (*Mul
 		&mu.ContentType, &mu.ContentDisposition, &mu.ContentLanguage,
 		&customMetaJSON, &mu.CreatedAt, &mu.IsPublic,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoSuchUpload
+	}
 	if err != nil {
 		return nil, err
 	}

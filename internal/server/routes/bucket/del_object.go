@@ -48,8 +48,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
-		log.Printf("Database error getting object: %v\n", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -83,8 +82,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, key)
 	if err != nil {
-		log.Printf("Database error deleting object metadata: %v\n", err)
-		utils.S3Fail(w, r, "InternalError", "Failed to delete object")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

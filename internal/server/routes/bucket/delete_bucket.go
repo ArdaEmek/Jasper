@@ -1,8 +1,6 @@
 package bucket
 
 import (
-	"errors"
-	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -46,8 +44,7 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	existingBucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 	if err != nil {
-		log.Printf("Database error checking bucket existence: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -63,8 +60,7 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	isEmpty, err := h.db.IsBucketEmpty(r.Context(), existingBucket.Id, bucketName)
 	if err != nil {
-		log.Printf("Database error deleting bucket: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -75,13 +71,7 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = h.db.DeleteBucket(r.Context(), bucketName, user.Id, "us-east-1")
 	if err != nil {
-		if errors.Is(err, database.ErrBucketNotEmpty) {
-			utils.S3Fail(w, r, "BucketNotEmpty", "The bucket that you tried to delete is not empty.")
-			return
-		}
-
-		log.Printf("Database error deleting bucket: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 

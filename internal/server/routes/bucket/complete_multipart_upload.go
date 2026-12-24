@@ -5,7 +5,6 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -43,7 +42,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -55,7 +54,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	// Fetch all parts
 	dbParts, err := h.db.ListMultipartUploadParts(r.Context(), uploadID, 0, 10000)
 	if err != nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
@@ -151,22 +150,8 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	}, segs, &cond)
 
 	// on any error the upload and its part files stay, so the client can retry
-	switch {
-	case errors.Is(err, database.ErrPreconditionFailed):
-		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
-		return
-	case errors.Is(err, database.ErrNoSuchKey):
-		utils.S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
-		return
-	case errors.Is(err, database.ErrNoSuchUpload):
-		utils.S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
-		return
-	case errors.Is(err, database.ErrPartsChanged):
-		utils.S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found.")
-		return
-	case err != nil:
-		log.Printf("complete multipart upload: %v", err)
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+	if err != nil {
+		utils.S3HandleDBError(w, r, err)
 		return
 	}
 
