@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 var (
@@ -83,6 +84,11 @@ var (
 
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Stall connection check
+		if r.ContentLength != 0 {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
+		}
+
 		// Advertise HTTP/3 support
 		if s.http3Enabled && s.http3Server != nil && r.ProtoMajor < 3 {
 			s.http3Server.SetQUICHeaders(w.Header())
