@@ -1,6 +1,6 @@
 # Code Guidelines
 
-How code in Jasper is written. Follow this for new code. Old code that differs is listed at the end; fix it when you work on that file, not in unrelated commits.
+How code in Jasper is written.
 
 ## Where code goes
 
@@ -127,14 +127,3 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
   - Scopes: the package or area, such as `auth`, `bucket`, `database`, `filesystem`, `server`, `docker`
 - One topic per commit.
 - Update the README in the same change when the behavior for users changes.
-
-## Old code that differs
-
-Don't copy these:
-
-| Now | Should be |
-|-----|-----------|
-| `Id`, `UserId`, `bucketId` in Go names | `ID`, `UserID`, `bucketID` |
-| `GetObjectByKey`, `GetBucketByName` return `nil, nil` when nothing is found | An `Err...` value |
-| `interface{}` | `any` |
-| Login check copied into 5 places | One shared function |
