@@ -51,29 +51,29 @@ var s3StatusMap = map[string]int{
 	"AccessDenied":          http.StatusForbidden,
 	"SignatureDoesNotMatch": http.StatusForbidden,
 	"RequestTimeTooSkewed":  http.StatusForbidden, // Clock drift > 5 mins
-	"ExpiredToken":          http.StatusForbidden,
 	"InvalidAccessKeyId":    http.StatusForbidden,
 	"InvalidToken":          http.StatusForbidden,
 
 	// 400 - Bad Request
-	"InvalidBucketName":       http.StatusBadRequest,
-	"InvalidArgument":         http.StatusBadRequest,
-	"InvalidDigest":           http.StatusBadRequest, // Checksum mismatch
-	"BadDigest":               http.StatusBadRequest, // Checksum mismatch
-	"BucketAlreadyExists":     http.StatusBadRequest, // Global name conflict
-	"BucketAlreadyOwnedByYou": http.StatusBadRequest,
-	"EntityTooLarge":          http.StatusBadRequest, // File exceeds max size
-	"EntityTooSmall":          http.StatusBadRequest,
-	"IncompleteBody":          http.StatusBadRequest,
-	"MalformedXML":            http.StatusBadRequest,
-	"InvalidURI":              http.StatusBadRequest,
-	"MetadataTooLarge":        http.StatusBadRequest,
-	"KeyTooLongError":         http.StatusBadRequest,
-	"InvalidPartOrder":        http.StatusBadRequest,
-	"InvalidPart":             http.StatusBadRequest,
+	"InvalidBucketName": http.StatusBadRequest,
+	"InvalidArgument":   http.StatusBadRequest,
+	"InvalidDigest":     http.StatusBadRequest, // Checksum mismatch
+	"BadDigest":         http.StatusBadRequest, // Checksum mismatch
+	"EntityTooLarge":    http.StatusBadRequest, // File exceeds max size
+	"EntityTooSmall":    http.StatusBadRequest,
+	"IncompleteBody":    http.StatusBadRequest,
+	"MalformedXML":      http.StatusBadRequest,
+	"ExpiredToken":      http.StatusBadRequest,
+	"InvalidURI":        http.StatusBadRequest,
+	"MetadataTooLarge":  http.StatusBadRequest,
+	"KeyTooLongError":   http.StatusBadRequest,
+	"InvalidPartOrder":  http.StatusBadRequest,
+	"InvalidPart":       http.StatusBadRequest,
 
 	// 409 - Conflict
-	"BucketNotEmpty": http.StatusConflict,
+	"BucketNotEmpty":          http.StatusConflict,
+	"BucketAlreadyOwnedByYou": http.StatusConflict,
+	"BucketAlreadyExists":     http.StatusConflict, // Global name conflict
 
 	// 411 - Length Required
 	"MissingContentLength": http.StatusLengthRequired,
@@ -138,11 +138,11 @@ func S3HandleDBError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, database.ErrNoSuchKey):
 		S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
 	case errors.Is(err, database.ErrPreconditionFailed):
-		S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
+		S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 	case errors.Is(err, database.ErrBucketNotEmpty):
 		S3Fail(w, r, "BucketNotEmpty", "The bucket that you tried to delete is not empty.")
 	case errors.Is(err, database.ErrPartsChanged):
-		S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found.")
+		S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found. The part might not have been uploaded, or the specified entity tag might not have matched the part's entity tag.")
 	default:
 		log.Printf("%s %q: %v", r.Method, r.URL.Path, err)
 		S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")

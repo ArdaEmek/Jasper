@@ -2,7 +2,6 @@ package bucket
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/filesystem"
@@ -58,7 +57,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 		_ = fs.DeleteFile(*oldFileID)
 	}
 
-	w.Header().Set("ETag", fmt.Sprintf("\"%s\"", saved.ETag))
+	w.Header().Set("ETag", `"`+saved.ETag+`"`)
 	w.Header().Set("X-Amz-Checksum-Crc32", saved.CRC32)
 	w.WriteHeader(http.StatusOK)
 }

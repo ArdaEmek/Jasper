@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"cmp"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -21,29 +22,22 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 
 	contentLanguage := r.Header.Get("Content-Language")
 	contentDisposition := r.Header.Get("Content-Disposition")
-	contentType := r.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
+	contentType := cmp.Or(r.Header.Get("Content-Type"), "application/octet-stream")
 
 	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
 	if metadataSize > 2048 {
-		utils.S3Fail(w, r, "MetadataTooLarge", "Your system metadata exceeds the maximum allowed size (2 KB)")
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
 		return
 	}
 
 	isPublic := false
-	acl := r.Header.Get("X-Amz-Acl")
-	if acl == "" {
-		acl = r.URL.Query().Get("x-amz-acl")
-	}
-
+	acl := cmp.Or(r.Header.Get("X-Amz-Acl"), r.URL.Query().Get("x-amz-acl"))
 	switch acl {
 	case "", "private":
 	case "public-read":
 		isPublic = true
 	default:
-		utils.S3Fail(w, r, "NotImplemented", "Only the private and public-read ACLs are supported")
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
@@ -59,7 +53,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 	}
 
 	if customMetadataSize > 2048 {
-		utils.S3Fail(w, r, "MetadataTooLarge", "Your user metadata exceeds the maximum allowed size (2 KB)")
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
 		return
 	}
 

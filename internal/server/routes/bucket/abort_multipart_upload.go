@@ -34,6 +34,12 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	fs := filesystem.GetInstance()
+	if fs == nil {
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+		return
+	}
+
 	files, err := h.db.DeleteMultipartUpload(context.WithoutCancel(r.Context()), uploadID)
 	if err != nil {
 		utils.S3HandleDBError(w, r, err)
@@ -41,7 +47,6 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// Deleting parts
-	fs := filesystem.GetInstance()
 	if err := fs.DeleteFiles(files); err != nil {
 		log.Printf("cleanup of aborted upload %s: %v", uploadID, err)
 	}

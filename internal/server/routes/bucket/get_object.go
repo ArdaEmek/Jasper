@@ -46,7 +46,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// checked before the headers below, so the error isn't cached like the file
 	ifMatchHeader := r.Header.Get("If-Match")
 	if ifMatchHeader != "" && !checkEtag(ifMatchHeader, objectData.ETag) {
-		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions you specified did not hold.")
+		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 		return
 	}
 
@@ -60,7 +60,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Language", objectData.ContentLanguage)
 	}
 	if objectData.ETag != "" {
-		w.Header().Set("ETag", fmt.Sprintf("\"%s\"", objectData.ETag))
+		w.Header().Set("ETag", `"`+objectData.ETag+`"`)
 	}
 	if !objectData.CreatedAt.IsZero() {
 		w.Header().Set("Last-Modified", objectData.CreatedAt.UTC().Format(http.TimeFormat))
@@ -129,7 +129,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		if s, e, ok := fs.ParseRange(rangeHeader, size); ok {
 			if s >= size {
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
-				utils.S3Fail(w, r, "InvalidRange", "The requested range is not satisfiable")
+				utils.S3Fail(w, r, "InvalidRange", "The requested range cannot be satisfied.")
 				return
 			}
 			start, length = s, e-s+1

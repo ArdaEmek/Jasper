@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -34,9 +35,7 @@ var (
 
 func New(path string) (FileManager, error) {
 	once.Do(func() {
-		if path == "" {
-			path = "./data"
-		}
+		path = cmp.Or(path, "./data")
 		if err := os.MkdirAll(path, 0750); err != nil {
 			initErr = fmt.Errorf("create storage directory %q: %w", path, err)
 			return

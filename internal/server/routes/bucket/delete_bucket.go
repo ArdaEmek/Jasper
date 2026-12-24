@@ -54,7 +54,7 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if existingBucket.OwnerId != user.Id {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied.")
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 

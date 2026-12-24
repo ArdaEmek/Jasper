@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"cmp"
 	"context"
 	"encoding/xml"
 	"log"
@@ -22,11 +23,7 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expectedOwner := r.Header.Get("X-Amz-Expected-Bucket-Owner")
-	if expectedOwner == "" {
-		expectedOwner = r.URL.Query().Get("x-amz-expected-bucket-owner")
-	}
-
+	expectedOwner := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
 	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
 		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
@@ -59,7 +56,6 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 
 	var deleted []utils.DeletedObject
 	var errors []utils.DeleteError
-
 	for _, obj := range deleteReq.Objects {
 		if obj.Key == "" {
 			errors = append(errors, utils.DeleteError{
@@ -120,7 +116,7 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			errors = append(errors, utils.DeleteError{
 				Key:     obj.Key,
 				Code:    "InternalError",
-				Message: "Failed to delete object",
+				Message: "An internal error occurred. Try again.",
 			})
 			continue
 		}

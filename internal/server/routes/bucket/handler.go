@@ -56,7 +56,7 @@ func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	utils.S3Fail(w, r, "NotImplemented", "The functionality you requested is not implemented")
+	utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 }
 
 func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +79,7 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 	if !isFeatureSupported(r) {
-		utils.S3Fail(w, r, "NotImplemented", "The functionality you requested is not implemented")
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
@@ -102,7 +102,7 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
 	if !isFeatureSupported(r) {
-		utils.S3Fail(w, r, "NotImplemented", "The functionality you requested is not implemented")
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
@@ -169,7 +169,7 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if bucket == nil {
-			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist")
+			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist.")
 			return
 		}
 
@@ -234,7 +234,7 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if bucket == nil {
-			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist")
+			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist.")
 			return
 		}
 

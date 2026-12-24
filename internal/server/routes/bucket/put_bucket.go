@@ -50,7 +50,7 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	if existingBucket != nil {
 		if existingBucket.OwnerId == user.Id {
-			utils.S3Fail(w, r, "BucketAlreadyOwnedByYou", "Your previous request to create the named bucket succeeded and you already own it.")
+			utils.S3Fail(w, r, "BucketAlreadyOwnedByYou", "The bucket that you tried to create already exists, and you own it.")
 		} else {
 			utils.S3Fail(w, r, "BucketAlreadyExists", "The requested bucket name is not available. The bucket namespace is shared by all users of the system. Specify a different name and try again.")
 		}

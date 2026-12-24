@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"net/http"
@@ -20,25 +21,14 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expectedOwner := r.Header.Get("X-Amz-Expected-Bucket-Owner")
-	if expectedOwner == "" {
-		expectedOwner = r.URL.Query().Get("x-amz-expected-bucket-owner")
-	}
-
+	expectedOwner := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
 	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
 		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
-	reqETag := r.Header.Get("If-Match")
-	if reqETag == "" {
-		reqETag = r.URL.Query().Get("if-match")
-	}
-
-	reqSize := r.Header.Get("X-Amz-If-Match-Size")
-	if reqSize == "" {
-		reqSize = r.URL.Query().Get("x-amz-if-match-size")
-	}
+	reqETag := cmp.Or(r.Header.Get("If-Match"), r.URL.Query().Get("if-match"))
+	reqSize := cmp.Or(r.Header.Get("X-Amz-If-Match-Size"), r.URL.Query().Get("x-amz-if-match-size"))
 
 	key := r.PathValue("key")
 	if key == "" {
@@ -54,7 +44,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	if existingObj == nil {
 		if reqETag != "" || reqSize != "" {
-			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 			return
 		}
 
@@ -67,7 +57,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		dbETag := strings.Trim(existingObj.ETag, `"`)
 
 		if reqETag != dbETag {
-			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 			return
 		}
 	}
@@ -75,7 +65,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if reqSize != "" {
 		expectedSize, err := strconv.ParseInt(reqSize, 10, 64)
 		if err != nil || expectedSize != existingObj.SizeBytes {
-			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
+			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 			return
 		}
 	}

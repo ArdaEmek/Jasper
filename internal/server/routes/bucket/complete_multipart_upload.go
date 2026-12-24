@@ -11,6 +11,7 @@ import (
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
+	"strings"
 	"time"
 
 	"github.com/segmentio/ksuid"
@@ -36,7 +37,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
 	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
-		utils.S3Fail(w, r, "NotImplemented", "Only If-None-Match: * is supported")
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
@@ -73,18 +74,14 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 		dbPart, exists := dbPartsMap[reqPart.PartNumber]
 		if !exists {
-			utils.S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found.")
+			utils.S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found. The part might not have been uploaded, or the specified entity tag might not have matched the part's entity tag.")
 			return
 		}
 
 		// Stripping quotes from ETag
-		cleanReqETag := reqPart.ETag
-		if len(cleanReqETag) >= 2 && cleanReqETag[0] == '"' && cleanReqETag[len(cleanReqETag)-1] == '"' {
-			cleanReqETag = cleanReqETag[1 : len(cleanReqETag)-1]
-		}
-
+		cleanReqETag := strings.Trim(reqPart.ETag, `"`)
 		if cleanReqETag != dbPart.ETag {
-			utils.S3Fail(w, r, "InvalidPart", "The part ETag does not match what was uploaded.")
+			utils.S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found. The part might not have been uploaded, or the specified entity tag might not have matched the part's entity tag.")
 			return
 		}
 

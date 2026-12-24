@@ -1,8 +1,8 @@
 package bucket
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"log"
 	"net/http"
 	"s3/internal/database"
@@ -18,14 +18,11 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	contentLanguage := r.Header.Get("Content-Language")
 	contentDisposition := r.Header.Get("Content-Disposition")
-	contentType := r.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
+	contentType := cmp.Or(r.Header.Get("Content-Type"), "application/octet-stream")
 
 	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
 	if metadataSize > 2048 {
-		utils.S3Fail(w, r, "MetadataTooLarge", "Your system metadata exceeds the maximum allowed size (2 KB)")
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
 		return
 	}
 
@@ -41,28 +38,24 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if customMetadataSize > 2048 {
-		utils.S3Fail(w, r, "MetadataTooLarge", "Your user metadata exceeds the maximum allowed size (2 KB)")
+		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
 		return
 	}
 
 	isPublic := false
-	acl := r.Header.Get("X-Amz-Acl")
-	if acl == "" {
-		acl = query.Get("x-amz-acl")
-	}
-
+	acl := cmp.Or(r.Header.Get("X-Amz-Acl"), query.Get("x-amz-acl"))
 	switch acl {
 	case "", "private":
 	case "public-read":
 		isPublic = true
 	default:
-		utils.S3Fail(w, r, "NotImplemented", "Only the private and public-read ACLs are supported")
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
 	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
 	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
-		utils.S3Fail(w, r, "NotImplemented", "Only If-None-Match: * is supported")
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
@@ -99,7 +92,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("cleanup after overwrite: %v", err)
 	}
 
-	w.Header().Set("ETag", fmt.Sprintf("\"%s\"", saved.ETag))
+	w.Header().Set("ETag", `"`+saved.ETag+`"`)
 	w.Header().Set("X-Amz-Checksum-Crc32", saved.CRC32)
 	w.WriteHeader(http.StatusOK)
 }

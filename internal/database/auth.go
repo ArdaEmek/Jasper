@@ -64,7 +64,7 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 
 	// Clock skew check
 	if now.Before(startTime.Add(-5 * time.Minute)) {
-		return nil, nil, &AuthError{"RequestTimeTooSkewed", "Request time is too far in the future"}
+		return nil, nil, &AuthError{"RequestTimeTooSkewed", "The difference between the request time and the server's time is too large."}
 	}
 
 	// Extract access key and fetch user/apikey
@@ -76,12 +76,12 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 	}
 
 	if user == nil || apiKey == nil {
-		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist"}
+		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS access key ID that you provided does not exist in our records."}
 	}
 
 	ok := s.verifySigV4(r, signature, apiKey.SecretKey, dateStr, signedHeaders, creds)
 	if !ok {
-		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided"}
+		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided. Check your AWS secret access key and signing method."}
 	}
 
 	// Validate if apikey has sufficient permissions
@@ -91,10 +91,8 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 
 	// Validate if the presigned url has sufficient permissions
 	scope := query.Get("X-Amz-Scope")
-	if scope != "" {
-		if !s.validatePermissions(scope, r.Method) {
-			return nil, nil, &AuthError{"AccessDenied", "Request method not allowed for this credential scope"}
-		}
+	if scope != "" && !s.validatePermissions(scope, r.Method) {
+		return nil, nil, &AuthError{"AccessDenied", "Request method not allowed for this credential scope"}
 	}
 
 	return user, apiKey, nil
@@ -253,7 +251,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 
 	// Clock skew check
 	if diff > 5*time.Minute {
-		return nil, nil, &AuthError{"RequestTimeTooSkewed", "The difference between the request time and the current time is too large."}
+		return nil, nil, &AuthError{"RequestTimeTooSkewed", "The difference between the request time and the server's time is too large."}
 	}
 
 	parts := strings.Split(authHeader, "Credential=")
@@ -271,7 +269,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 	}
 
 	if user == nil || apiKey == nil {
-		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist"}
+		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS access key ID that you provided does not exist in our records."}
 	}
 
 	signedHeaders := extractAuthParam(parts[1], "SignedHeaders")
@@ -279,7 +277,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 
 	ok := s.verifySigV4(r, signature, apiKey.SecretKey, dateStr, signedHeaders, credentialScope)
 	if !ok {
-		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided"}
+		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided. Check your AWS secret access key and signing method."}
 	}
 
 	// Validate if apikey has sufficient permissions
