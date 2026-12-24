@@ -84,6 +84,10 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided. Check your AWS secret access key and signing method."}
 	}
 
+	if !isEveryAmzHeaderSigned(r, signedHeaders) {
+		return nil, nil, &AuthError{"AccessDenied", "There were headers present in the request which were not signed"}
+	}
+
 	// Validate if apikey has sufficient permissions
 	if !s.validatePermissions(apiKey.PermissionLevel, r.Method) {
 		return nil, nil, &AuthError{"AccessDenied", "Request method not allowed for this credential scope"}
@@ -96,6 +100,18 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 	}
 
 	return user, apiKey, nil
+}
+
+func isEveryAmzHeaderSigned(r *http.Request, signedHeaders string) bool {
+	signed := strings.Split(strings.ToLower(signedHeaders), ";")
+	for name := range r.Header {
+		name = strings.ToLower(name)
+		if strings.HasPrefix(name, "x-amz-") && !slices.Contains(signed, name) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // verifySigV4 creates signature from parameters and checks if it matches the signature given by the client

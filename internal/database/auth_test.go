@@ -52,3 +52,24 @@ func TestVerifySigV4(t *testing.T) {
 		}
 	}
 }
+
+func TestIsEveryAmzHeaderSigned(t *testing.T) {
+	cases := []struct {
+		name, header, signedHeaders string
+		want                        bool
+	}{
+		{"normal header", "Content-Type", "host", true},
+		{"signed", "X-Amz-Acl", "host;x-amz-acl", true},
+		{"not signed", "X-Amz-Acl", "host", false},
+		{"metadata not signed", "X-Amz-Meta-Author", "host;x-amz-acl", false},
+		{"similar name signed", "X-Amz-Acl", "host;x-amz-acl-other", false},
+	}
+
+	for _, c := range cases {
+		r := httptest.NewRequest(http.MethodPut, "/bkt/k", nil)
+		r.Header.Set(c.header, "x")
+		if got := isEveryAmzHeaderSigned(r, c.signedHeaders); got != c.want {
+			t.Errorf("%s: want %v, got %v", c.name, c.want, got)
+		}
+	}
+}
