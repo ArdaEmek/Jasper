@@ -24,9 +24,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 	contentDisposition := r.Header.Get("Content-Disposition")
 	contentType := cmp.Or(r.Header.Get("Content-Type"), "application/octet-stream")
 
-	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
-	if metadataSize > 2048 {
-		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
+	if !utils.IsObjectInputValid(w, r, key, contentType, contentLanguage, contentDisposition) {
 		return
 	}
 
@@ -54,11 +52,6 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 
 	if customMetadataSize > 2048 {
 		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
-		return
-	}
-
-	if len(key) > 1024 {
-		utils.S3Fail(w, r, "KeyTooLongError", "Your key is too long.")
 		return
 	}
 

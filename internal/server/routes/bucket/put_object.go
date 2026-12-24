@@ -20,9 +20,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	contentDisposition := r.Header.Get("Content-Disposition")
 	contentType := cmp.Or(r.Header.Get("Content-Type"), "application/octet-stream")
 
-	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
-	if metadataSize > 2048 {
-		utils.S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
+	if !utils.IsObjectInputValid(w, r, key, contentType, contentLanguage, contentDisposition) {
 		return
 	}
 
