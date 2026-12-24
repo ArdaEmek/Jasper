@@ -9,10 +9,10 @@ import (
 )
 
 var unsupportedSubresources = []string{
-	"accelerate", "acl", "analytics", "cors", "encryption", "intelligent-tiering",
+	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
 	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
-	"object-lock", "ownershipControls", "policy", "publicAccessBlock", "replication",
-	"requestPayment", "retention", "tagging", "versioning", "website",
+	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "replication",
+	"requestPayment", "retention", "tagging", "uploads", "versioning", "versions", "website",
 }
 
 type Handler struct {
@@ -60,11 +60,22 @@ func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
+	if !isFeatureSupported(r) {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
+		return
+	}
+
 	key := r.PathValue("key")
 
-	// Checks if request is ListObjects
+	// Checks if request is ListObjects or GetBucketLocation
 	if key == "" || key == "/" {
+		if r.URL.Query().Has("location") {
+			h.middleware(h.getBucketLocationHandler)(w, r)
+			return
+		}
+
 		h.middleware(h.listObjectsHandler)(w, r)
+
 		return
 	}
 

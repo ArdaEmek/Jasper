@@ -194,6 +194,7 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 |--------|-------------|---------------------|
 | `GET`  | `/`      | List all buckets owned by the authenticated user |
 | `GET`    | `/{bucket}`       | List objects in a bucket (`ListObjectsV2`) |
+| `GET`    | `/{bucket}?location` | Get the bucket location (always `us-east-1`) |
 | `PUT`    | `/{bucket}`       | Create a new bucket |
 | `DELETE` | `/{bucket}`       | Delete an empty bucket (`BucketNotEmpty` if it still has objects or unfinished multipart uploads) |
 
@@ -246,7 +247,7 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 | `If-Match: "etag"` | Write only if the object still has this ETag | `412 PreconditionFailed`, or `404 NoSuchKey` if it doesn't exist |
 
 #### Unsupported Operations
-`PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing.
+`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing.
 
 #### Request Limits and Timeouts
 
@@ -279,7 +280,7 @@ How public access behaves:
 | CreateBucket | ✅ | Supported                                  |
 | DeleteBucket | ✅ | Supported                                  |
 | ListBuckets | ✅ | Supported                                  |
-| GetBucketLocation | ❌ | Multi-location is not supported            |
+| GetBucketLocation | ✅ | Always `us-east-1`                         |
 | **Object Operations** | |                                            |
 | PutObject | ✅ | Supported (`private` and `public-read` ACLs, conditional writes) |
 | GetObject | ✅ | Supported (anonymous for public objects)   |
