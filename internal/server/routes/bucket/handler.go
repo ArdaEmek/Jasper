@@ -239,8 +239,7 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if user != nil && bucket.OwnerId != user.Id {
-			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-			return
+			user, apiKey = nil, nil
 		}
 
 		ctx := context.WithValue(r.Context(), "bucket", bucket)
