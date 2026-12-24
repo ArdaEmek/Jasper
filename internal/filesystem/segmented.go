@@ -70,7 +70,7 @@ func (sr *SegmentedReader) WriteRange(w io.Writer, start, length int64) error {
 	return nil
 }
 
-const chunkSize = 16 << 20 // 16MB chunk limit
+const chunkSize = 4 << 20 // 4MB chunk limit
 
 func (sr *SegmentedReader) copySegment(w io.Writer, seg Segment, off, n int64) error {
 	file, err := sr.fm.GetFile(seg.FileID)
