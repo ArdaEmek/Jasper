@@ -194,16 +194,34 @@ func (s *service) ListMultipartUploadParts(ctx context.Context, uploadID string,
 	return parts, nil
 }
 
+// The lock stops an abort from returning files
 func (s *service) DeleteMultipartUpload(ctx context.Context, uploadID string) ([]string, error) {
-	rows, err := s.db.Query(ctx, `
-		WITH files AS (
-			SELECT file_id FROM multipart_upload_parts WHERE upload_id = $1
-		), del AS (
-			DELETE FROM multipart_uploads WHERE upload_id = $1
-		)
-		SELECT file_id FROM files`, uploadID)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	defer tx.Rollback(ctx)
+
+	var one int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM multipart_uploads WHERE upload_id = $1 FOR UPDATE`, uploadID).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoSuchUpload
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := tx.Query(ctx, `DELETE FROM multipart_upload_parts WHERE upload_id = $1 RETURNING file_id`, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	files, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM multipart_uploads WHERE upload_id = $1`, uploadID); err != nil {
+		return nil, err
+	}
+	return files, tx.Commit(ctx)
 }
