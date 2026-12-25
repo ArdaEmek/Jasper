@@ -61,6 +61,16 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		// Not supported, and ignoring them would delete a file the client wants to keep
+		if obj.VersionId != "" || obj.LastModifiedTime != "" {
+			errors = append(errors, utils.DeleteError{
+				Key:     obj.Key,
+				Code:    "NotImplemented",
+				Message: "A header that you provided implies functionality that is not implemented.",
+			})
+			continue
+		}
+
 		existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, obj.Key)
 		if err != nil {
 			log.Printf("Database error getting object: %v", err)

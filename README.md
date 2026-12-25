@@ -296,9 +296,9 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 | `If-Match: "etag"` | Write only if the object still has this ETag | `412 PreconditionFailed`, or `404 NoSuchKey` if it doesn't exist |
 
 #### Unsupported Operations
-`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing.
+`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy`, `?versionId`, `?renameObject` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing. In a multi-object delete, only the entries with a `VersionId` or `LastModifiedTime` are refused.
 
-Requests with headers Jasper can't act on are refused the same way: `x-amz-server-side-encryption*`, `x-amz-object-lock-*`, `x-amz-tagging`, `x-amz-grant-*` and `x-amz-website-redirect-location`. Files are stored unencrypted, so if your tool always asks for encryption, turn that option off.
+Requests with headers Jasper can't act on are refused the same way: `x-amz-server-side-encryption*`, `x-amz-object-lock-*`, `x-amz-bucket-object-lock-enabled`, `x-amz-tagging`, `x-amz-grant-*`, `x-amz-website-redirect-location`, `x-amz-write-offset-bytes` and `x-amz-if-match-last-modified-time`. Files are stored unencrypted, so if your tool always asks for encryption, turn that option off.
 
 #### Request Limits and Timeouts
 

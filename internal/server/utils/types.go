@@ -79,9 +79,11 @@ type DeleteObjectsRequest struct {
 }
 
 type DeleteObject struct {
-	Key  string `xml:"Key"`
-	ETag string `xml:"ETag,omitempty"`
-	Size *int64 `xml:"Size,omitempty"`
+	Key              string `xml:"Key"`
+	ETag             string `xml:"ETag,omitempty"`
+	Size             *int64 `xml:"Size,omitempty"`
+	VersionId        string `xml:"VersionId,omitempty"`
+	LastModifiedTime string `xml:"LastModifiedTime,omitempty"`
 }
 
 type DeleteObjectsResponse struct {

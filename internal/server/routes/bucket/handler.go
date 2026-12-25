@@ -12,14 +12,15 @@ import (
 var unsupportedSubresources = []string{
 	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
 	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
-	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "replication",
-	"requestPayment", "retention", "tagging", "uploads", "versioning", "versions", "website",
+	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "renameObject", "replication",
+	"requestPayment", "retention", "tagging", "uploads", "versionId", "versioning", "versions", "website",
 }
 
 // unsupportedHeaders are the beginnings of header names, so "x-amz-grant-" also covers "x-amz-grant-read"
 var unsupportedHeaders = []string{
-	"x-amz-copy-source", "x-amz-grant-", "x-amz-object-lock-", "x-amz-server-side-encryption", "x-amz-tagging",
-	"x-amz-website-redirect-location",
+	"x-amz-bucket-object-lock-enabled", "x-amz-copy-source", "x-amz-grant-", "x-amz-if-match-last-modified-time",
+	"x-amz-object-lock-", "x-amz-server-side-encryption", "x-amz-tagging", "x-amz-website-redirect-location",
+	"x-amz-write-offset-bytes",
 }
 
 type Handler struct {
@@ -123,8 +124,8 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Checks if request is UploadPart
-	if r.URL.Query().Has("partNumber") && r.URL.Query().Has("uploadId") {
+	// Checks if request is UploadPart. One of them is enough, or a part with a forgotten one would replace the whole file.
+	if r.URL.Query().Has("partNumber") || r.URL.Query().Has("uploadId") {
 		h.middleware(h.uploadPartHandler)(w, r)
 		return
 	}
