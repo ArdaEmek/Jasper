@@ -29,6 +29,7 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - [Docker](https://www.docker.com/get-started) (optional, for containerized deployment)
 - [Make](https://www.gnu.org/software/make/)
 - [OpenSSL](https://www.openssl.org/) (for generating TLS certificates)
+- [PostgreSQL 18+](https://www.postgresql.org/) (included in `docker-compose.yml`)
 - [dbmate](https://github.com/amacneil/dbmate) (for database migrations)
 
 ### Installation
@@ -69,7 +70,7 @@ CERTIFICATE_PRIVATE_KEY=./certs/key.pem
 
 > **Note:** For production, use a certificate from a trusted CA (e.g., Let's Encrypt). For local development, you can trust the self-signed cert by adding it to your OS certificate store.
 
-4. Start the database (skip this if you already have a PostgreSQL server)
+4. Start the database (skip this if you already have a PostgreSQL 18+ server)
 
 ```bash
 docker compose up -d --wait db
@@ -146,6 +147,8 @@ when using the example certificate mount, set them to `/app/certs/cert.pem` and
 `/app/certs/key.pem`.
 
 > **Important:** Uploaded files are stored in `STORAGE_DIR`, which defaults to `/app/data`. Keep the `jasper_data` volume, or the files are lost when the container is removed, for example during an update. If `jasper.env` has another `STORAGE_DIR`, mount the volume there. Older versions of `env.example` had `/data`.
+>
+> Never let two Jasper servers use the same `STORAGE_DIR`. At startup, Jasper empties the `.jasper-tmp` folder in it, which holds the uploads that are still running.
 
 The consuming project should run the migration task successfully before rolling out
 the Jasper container; Jasper does not apply migrations automatically during server
@@ -259,6 +262,8 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 <summary><strong>Multipart Uploads</strong></summary>
 
 > **Note:** Completing a multipart upload does not copy any data. Each uploaded part stays on disk as its own file, and the object is stored as an ordered list of segments that is read back as one continuous object. Completion time therefore does not depend on object size, and range requests that cross part boundaries are supported.
+>
+> Unfinished uploads are cancelled and their parts deleted after 24 hours without a new part.
 
 | Method | Endpoint                                       | Description                     |
 |--------|------------------------------------------------|---------------------------------|

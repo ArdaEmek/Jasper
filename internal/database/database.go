@@ -51,6 +51,7 @@ type Service interface {
 	SaveMultipartUploadPart(ctx context.Context, uploadID string, partNumber int, etag string, size int64, fileID string) (*string, error)
 	ListMultipartUploadParts(ctx context.Context, uploadID string, partNumberMarker int, maxParts int) ([]MultipartUploadPart, error)
 	DeleteMultipartUpload(ctx context.Context, uploadID string) ([]string, error)
+	ListExpiredUploads(ctx context.Context) ([]string, error)
 
 	// ValidatePresignedUrl verifies an S3-compatible presigned URL's expiration and constraints.
 	// Returns the authenticated User and their ApiKey, or an AuthError if validation fails.

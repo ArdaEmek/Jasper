@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"testing"
@@ -20,11 +21,17 @@ func TestClientGoneDuringUpload(t *testing.T) {
 	log.SetOutput(&logs)
 	defer log.SetOutput(os.Stderr)
 
-	dir := filesystem.GetInstance().GetWorkingDir()
-	before, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	countFiles := func() (n int) {
+		err := filepath.WalkDir(filesystem.GetInstance().GetWorkingDir(), func(string, os.DirEntry, error) error {
+			n++
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
+	before := countFiles()
 
 	h := &Handler{db: stubDB{}}
 	handlers := map[string]http.HandlerFunc{"PutObject": h.putObjectHandler, "UploadPart": h.uploadPartHandler}
@@ -43,11 +50,7 @@ func TestClientGoneDuringUpload(t *testing.T) {
 		}
 	}
 
-	after, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after) != len(before) {
-		t.Errorf("want %d files, got %d", len(before), len(after))
+	if after := countFiles(); after != before {
+		t.Errorf("want %d files, got %d", before, after)
 	}
 }

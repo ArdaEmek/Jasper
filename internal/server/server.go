@@ -81,6 +81,8 @@ func NewServer() (*http.Server, *http3.Server, error) {
 		NewServer.http3Server = http3Server
 	}
 
+	go NewServer.cleanUploads()
+
 	return httpServer, http3Server, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 const writeBufferSize = 256 * 1024
@@ -50,14 +51,16 @@ type FileWriter struct {
 	File   *os.File
 	Writer *bufio.Writer
 
-	path   string
-	closed bool
+	tmpPath string
+	path    string
+	closed  bool
 }
 
 func (fw *FileWriter) Write(p []byte) (n int, err error) {
 	return fw.Writer.Write(p)
 }
 
+// Close moves the finished file from the tmp folder to its real place
 func (fw *FileWriter) Close() error {
 	if fw.closed {
 		return nil
@@ -65,11 +68,22 @@ func (fw *FileWriter) Close() error {
 	fw.closed = true
 
 	err := errors.Join(fw.Writer.Flush(), fw.File.Sync(), fw.File.Close())
-	if err != nil {
-		_ = os.Remove(fw.path)
+	if err == nil {
+		err = os.Rename(fw.tmpPath, fw.path)
 	}
 
-	return err
+	if err != nil {
+		_ = os.Remove(fw.tmpPath)
+		return err
+	}
+
+	// Saves the move itself, or a power cut can undo it. Windows can't do this, so errors are ignored
+	if dir, err := os.Open(filepath.Dir(fw.path)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+
+	return nil
 }
 
 func (fw *FileWriter) Abort() error {
@@ -78,7 +92,7 @@ func (fw *FileWriter) Abort() error {
 	}
 	fw.closed = true
 	_ = fw.File.Close()
-	return os.Remove(fw.path)
+	return os.Remove(fw.tmpPath)
 }
 
 func (fm *fileManager) WriteFile(fileName string) (*FileWriter, error) {
@@ -87,11 +101,16 @@ func (fm *fileManager) WriteFile(fileName string) (*FileWriter, error) {
 		return nil, err
 	}
 
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0644)
+	tmpPath, err := fm.joinPath(filepath.Join(tmpDir, fileName))
+	if err != nil {
+		return nil, err
+	}
+
+	file, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0644)
 	if err != nil {
 		return nil, err
 	}
 
 	writer := bufio.NewWriterSize(file, writeBufferSize)
-	return &FileWriter{File: file, Writer: writer, path: path}, nil
+	return &FileWriter{File: file, Writer: writer, tmpPath: tmpPath, path: path}, nil
 }

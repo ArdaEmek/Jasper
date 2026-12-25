@@ -88,14 +88,14 @@ func (s *service) GetMultipartUpload(ctx context.Context, uploadID string) (*Mul
 	return &mu, nil
 }
 
+// SaveMultipartUploadPart returns the file it replaced, so the caller can delete it
 func (s *service) SaveMultipartUploadPart(ctx context.Context, uploadID string, partNumber int, etag string, size int64, fileID string) (*string, error) {
 	query := `
 		INSERT INTO multipart_upload_parts (upload_id, part_number, etag, size, file_id)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (upload_id, part_number) 
-		DO UPDATE SET etag = EXCLUDED.etag, size = EXCLUDED.size, file_id = EXCLUDED.file_id
-		RETURNING (SELECT file_id FROM multipart_upload_parts
-                   WHERE upload_id = $1 AND part_number = $2)
+		DO UPDATE SET etag = EXCLUDED.etag, size = EXCLUDED.size, file_id = EXCLUDED.file_id, created_at = EXCLUDED.created_at
+		RETURNING OLD.file_id
 	`
 
 	var oldFileID *string
@@ -201,6 +201,21 @@ func (s *service) ListMultipartUploadParts(ctx context.Context, uploadID string,
 	}
 
 	return parts, nil
+}
+
+// ListExpiredUploads returns the IDs of unfinished uploads that got no new part for 24 hours
+func (s *service) ListExpiredUploads(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT upload_id
+		FROM multipart_uploads u
+		WHERE created_at < NOW() - INTERVAL '24 hours'
+		  AND NOT EXISTS (SELECT 1 FROM multipart_upload_parts p
+		                  WHERE p.upload_id = u.upload_id AND p.created_at > NOW() - INTERVAL '24 hours')`)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // Locks the uploads so a parallel completion cant create ghost files
