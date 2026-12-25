@@ -1,242 +1,58 @@
 package bucket
 
 import (
-	"bytes"
-	"crypto/md5"
-	"encoding/base64"
-	"encoding/hex"
-	"errors"
-	"fmt"
-	"io"
+	"context"
 	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
-	"strings"
-	"time"
-
-	"github.com/klauspost/crc32"
-
-	"github.com/segmentio/ksuid"
 )
 
 func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 
-	key := r.PathValue("key")
-	contentLanguage := r.Header.Get("Content-Language")
-	contentDisposition := r.Header.Get("Content-Disposition")
-	contentType := r.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
-	metadataSize := len(contentType) + len(contentLanguage) + len(contentDisposition)
-	if metadataSize > 2048 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MetadataTooLarge",
-			Message:   "Your system metadata exceeds the maximum allowed size (2 KB)",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+	obj, err := utils.ReadObjectData(r)
+	if err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
-	customMetadata := make(map[string]string)
-	customMetadataSize := 0
-	const metaPrefix = "X-Amz-Meta-"
-	for key, val := range r.Header {
-		if strings.HasPrefix(key, metaPrefix) && len(val) > 0 {
-			k := strings.ToLower(key[len(metaPrefix):])
-			customMetadata[k] = val[0]
-			customMetadataSize += len(k) + len(val[0])
-		}
-	}
-
-	if customMetadataSize > 2048 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MetadataTooLarge",
-			Message:   "Your user metadata exceeds the maximum allowed size (2 KB)",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
-		return
-	}
-
-	isPublic := false
-	acl := r.Header.Get("X-Amz-Acl")
-	if acl == "" {
-		acl = query.Get("x-amz-acl")
-	}
-
-	switch acl {
-	case "", "private":
-	case "public-read":
-		isPublic = true
-	default:
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NotImplemented",
-			Message:   "Only the private and public-read ACLs are supported",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+	cond := database.WriteCondition{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
+	if cond.IfNoneMatch != "" && cond.IfNoneMatch != "*" {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 		return
 	}
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
-	objectID := ksuid.New().String()
-	fw, err := fs.WriteFile(objectID)
+	saved, err := utils.SaveBody(w, r, fs)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
-	const maxBodySize = 5 << 30 // 5GB
-	if r.ContentLength > maxBodySize {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "EntityTooLarge",
-			Message:   "Your proposed upload exceeds the maximum allowed size.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
-		return
-	}
+	obj.ObjectId = saved.FileID
+	obj.BucketId = bucket.Id
+	obj.SizeBytes = saved.Size
+	obj.ETag = saved.ETag
 
-	defer fw.Abort()
-
-	hash := md5.New()
-	CRC32Hash := crc32.NewIEEE()
-	multiWriter := io.MultiWriter(fw, hash, CRC32Hash)
-
-	reader := http.MaxBytesReader(w, r.Body, maxBodySize)
-	body := utils.NewIdleReader(w, reader, 30*time.Second)
-	sizeBytes, err := io.Copy(multiWriter, body)
+	oldFiles, err := h.db.ReplaceObject(context.WithoutCancel(r.Context()), *obj, []database.ObjectSegment{{FileID: saved.FileID, Size: saved.Size, Start: 0}}, &cond)
 	if err != nil {
-		var maxBytesError *http.MaxBytesError
-
-		switch {
-		case errors.As(err, &maxBytesError):
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "EntityTooLarge",
-				Message:   "Your proposed upload exceeds the maximum allowed size.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-		case utils.ClientGone(r, err):
-			return
-		default:
-			log.Printf("Error writing file: %v\n", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-		}
-		return
-	}
-
-	if err := fw.Close(); err != nil {
-		log.Printf("Error closing file: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
-		return
-	}
-
-	etag := hex.EncodeToString(hash.Sum(nil))
-	if md5Header := r.Header.Get("Content-MD5"); md5Header != "" {
-		clientMD5, err := base64.StdEncoding.DecodeString(md5Header)
-		if err != nil || len(clientMD5) != md5.Size {
-			_ = fs.DeleteFile(objectID)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidDigest",
-				Message:   "The Content-MD5 or checksum value that you specified is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
-		}
-		if !bytes.Equal(clientMD5, hash.Sum(nil)) {
-			_ = fs.DeleteFile(objectID)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "BadDigest",
-				Message:   "The Content-MD5 you specified did not match what we received.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
-		}
-	}
-
-	serverCRC32 := base64.StdEncoding.EncodeToString(CRC32Hash.Sum(nil))
-	clientCRC32 := r.Header.Get("X-Amz-Checksum-Crc32")
-	if clientCRC32 == "" {
-		clientCRC32 = query.Get("x-amz-checksum-crc32")
-	}
-
-	if clientCRC32 != "" && clientCRC32 != serverCRC32 {
-		_ = fs.DeleteFile(objectID)
-		log.Printf("CRC32 mismatch: expected %s, got %s", clientCRC32, serverCRC32)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "BadDigest",
-			Message:   "The CRC32 checksum you specified did not match the calculated checksum.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
-		return
-	}
-
-	oldFiles, err := h.db.ReplaceObject(r.Context(), database.Object{
-		ObjectId:           objectID,
-		BucketId:           bucket.Id,
-		ObjectKey:          key,
-		SizeBytes:          sizeBytes,
-		ContentType:        contentType,
-		ContentDisposition: contentDisposition,
-		ContentLanguage:    contentLanguage,
-		CustomMetadata:     customMetadata,
-		ETag:               etag,
-		IsPublic:           isPublic,
-	}, []database.ObjectSegment{{FileID: objectID, Size: sizeBytes, Start: 0}})
-	if err != nil {
-		_ = fs.DeleteFile(objectID)
-		log.Printf("Database error creating object: %v\n", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		_ = fs.DeleteFile(saved.FileID)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
 	if err := fs.DeleteFiles(oldFiles); err != nil {
-		log.Printf("cleanup after overwrite: %v", err)
+		log.Printf("Failed to delete replaced files: %v", err)
 	}
 
-	w.Header().Set("ETag", fmt.Sprintf("\"%s\"", etag))
-	w.Header().Set("X-Amz-Checksum-Crc32", serverCRC32)
+	w.Header().Set("ETag", `"`+saved.ETag+`"`)
+	w.Header().Set("X-Amz-Checksum-Crc32", saved.CRC32)
 	w.WriteHeader(http.StatusOK)
 }

@@ -5,8 +5,12 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"sync"
 )
+
+// tmpDir holds unfinished files. It is emptied at every start, so the name must not belong to anyone else
+const tmpDir = ".jasper-tmp"
 
 type fileManager struct {
 	workingDir string
@@ -34,10 +38,9 @@ var (
 
 func New(path string) (FileManager, error) {
 	once.Do(func() {
-		if path == "" {
-			path = "./data"
-		}
-		if err := os.MkdirAll(path, 0750); err != nil {
+		// Files left in here are uploads that were cut off when the server stopped
+		tmpPath := filepath.Join(path, tmpDir)
+		if err := errors.Join(os.RemoveAll(tmpPath), os.MkdirAll(tmpPath, 0750)); err != nil {
 			initErr = fmt.Errorf("create storage directory %q: %w", path, err)
 			return
 		}

@@ -60,25 +60,25 @@ func main() {
 	if server.IsHTTP3Enabled() {
 		// Start HTTP/3 server in a goroutine
 		go func() {
-			log.Printf("HTTP/3 Server is running on %s\n", http3Server.Addr)
+			log.Printf("HTTP/3 Server is running on %s", http3Server.Addr)
 			err := http3Server.ListenAndServe()
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Printf("HTTP/3 Server error: %v\n", err)
+				log.Printf("HTTP/3 Server error: %v", err)
 			}
 		}()
 	} else {
-		log.Println("HTTP/3 server is disabled")
+		log.Println("HTTP/3 and TLS are disabled, traffic is not encrypted")
 	}
 
 	// Start HTTP/1.1 server
-	log.Printf("Server is running on %s\n", httpServer.Addr)
+	log.Printf("Server is running on %s", httpServer.Addr)
 	if server.IsHTTP3Enabled() {
 		err = httpServer.ListenAndServeTLS("", "")
 	} else {
 		err = httpServer.ListenAndServe()
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Printf("HTTP/1.1 Server error: %v\n", err)
+		log.Fatalf("HTTP/1.1 Server error: %v", err)
 	}
 
 	<-done

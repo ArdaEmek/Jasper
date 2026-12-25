@@ -8,64 +8,45 @@ import (
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 	"strconv"
+	"strings"
 	"time"
 )
 
 func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	key := r.PathValue("key")
 	if key == "" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	objectData, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
-		log.Printf("Database error retrieving object: %v", err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
 	if apiKey == nil && (objectData == nil || !objectData.IsPublic) {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	if objectData == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchKey",
-			Message:   "The specified key does not exist.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
 		return
 	}
 
 	if apiKey != nil && apiKey.PermissionLevel == "write_only" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
+		return
+	}
+
+	// checked before the headers below, so the error isn't cached like the file
+	ifMatchHeader := r.Header.Get("If-Match")
+	if ifMatchHeader != "" && !isEtagMatching(ifMatchHeader, objectData.ETag) {
+		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 		return
 	}
 
@@ -78,8 +59,11 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if objectData.ContentLanguage != "" {
 		w.Header().Set("Content-Language", objectData.ContentLanguage)
 	}
+	if objectData.ContentEncoding != "" {
+		w.Header().Set("Content-Encoding", objectData.ContentEncoding)
+	}
 	if objectData.ETag != "" {
-		w.Header().Set("ETag", fmt.Sprintf("\"%s\"", objectData.ETag))
+		w.Header().Set("ETag", `"`+objectData.ETag+`"`)
 	}
 	if !objectData.CreatedAt.IsZero() {
 		w.Header().Set("Last-Modified", objectData.CreatedAt.UTC().Format(http.TimeFormat))
@@ -92,6 +76,24 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
+	if objectData.CacheControl != "" {
+		w.Header().Set("Cache-Control", objectData.CacheControl)
+	}
+
+	// Custom query headers coming from signed requests
+	for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-Type", "Expires"} {
+		value := r.URL.Query().Get("response-" + strings.ToLower(name))
+		if value == "" {
+			continue
+		}
+
+		if apiKey == nil {
+			utils.S3Fail(w, r, "InvalidRequest", "Request specific response headers cannot be used for anonymous GET requests.")
+			return
+		}
+
+		w.Header().Set(name, value)
+	}
 
 	w.Header().Set("x-amz-checksum-algorithm", "MD5")
 	w.Header().Set("Accept-Ranges", "bytes")
@@ -99,6 +101,12 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	// Set custom metadata headers
 	for metaKey, metaValue := range objectData.CustomMetadata {
 		w.Header().Set("x-amz-meta-"+metaKey, metaValue)
+	}
+
+	ifNoneMatchHeader := r.Header.Get("If-None-Match")
+	if ifNoneMatchHeader != "" && isEtagMatching(ifNoneMatchHeader, objectData.ETag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
 	}
 
 	// Return headers if method is HEAD
@@ -110,24 +118,13 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	dbSegs, err := h.db.GetObjectSegments(r.Context(), objectData.ObjectId)
 	if err != nil {
-		log.Printf("Database error retrieving segments for %s: %v", objectData.ObjectId, err)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -139,29 +136,21 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	size := objectData.SizeBytes
 	if sr.Size() != size {
-		log.Printf("segment size mismatch for %s: segments=%d object=%d", objectData.ObjectId, sr.Size(), size)
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		log.Printf("Segment size mismatch for %s: segments=%d object=%d", objectData.ObjectId, sr.Size(), size)
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	start, length := int64(0), size
 	status := http.StatusOK
 
-	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+	ifRange := r.Header.Get("If-Range")
+	rangeHeader := r.Header.Get("Range")
+	if rangeHeader != "" && (ifRange == "" || ifRange == w.Header().Get("ETag")) {
 		if s, e, ok := fs.ParseRange(rangeHeader, size); ok {
 			if s >= size {
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      "InvalidRange",
-					Message:   "The requested range is not satisfiable",
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
+				utils.S3Fail(w, r, "InvalidRange", "The requested range cannot be satisfied.")
 				return
 			}
 			start, length = s, e-s+1
@@ -181,4 +170,14 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if err := sr.WriteRange(w, start, length); err != nil && !utils.ClientGone(r, err) {
 		log.Printf("Error streaming %s to client: %v", objectData.ObjectId, err)
 	}
+}
+
+func isEtagMatching(header, etag string) bool {
+	for v := range strings.SplitSeq(header, ",") {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "W/")
+		if v == "*" || strings.Trim(v, `"`) == etag {
+			return true
+		}
+	}
+	return false
 }

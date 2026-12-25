@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Bucket struct {
@@ -16,12 +17,15 @@ type Bucket struct {
 	CreatedAt time.Time
 }
 
+var ErrBucketExists = errors.New("bucket already exists")
+
 func (s *service) CreateBucket(ctx context.Context, name string, ownerId int, region string) (*Bucket, error) {
 	var bucket Bucket
 
 	query := `
        INSERT INTO buckets (name, owner_id, region)
        VALUES ($1, $2, $3)
+       ON CONFLICT (name) DO NOTHING
        RETURNING id, name, owner_id, region, created_at
     `
 
@@ -32,6 +36,10 @@ func (s *service) CreateBucket(ctx context.Context, name string, ownerId int, re
 		&bucket.Region,
 		&bucket.CreatedAt,
 	)
+
+	if errors.Is(err, pgx.ErrNoRows) { // The name is taken, so nothing was inserted
+		return nil, ErrBucketExists
+	}
 
 	if err != nil {
 		return nil, err
@@ -68,9 +76,16 @@ func (s *service) GetBucketByName(ctx context.Context, name string) (*Bucket, er
 	return &bucket, nil
 }
 
+var ErrBucketNotEmpty = errors.New("bucket not empty")
+
 func (s *service) DeleteBucket(ctx context.Context, name string, ownerId int, region string) error {
 	query := `DELETE FROM buckets WHERE name = $1 AND owner_id = $2 AND region = $3`
 	_, err := s.db.Exec(ctx, query, name, ownerId, region)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign_key_violation
+		return ErrBucketNotEmpty
+	}
 	return err
 }
 

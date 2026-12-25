@@ -8,7 +8,6 @@ import (
 )
 
 func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	user, _ := r.Context().Value("user").(*database.User)
 
@@ -32,34 +31,19 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "NoSuchUpload",
-			Message:   "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
 	if mu.BucketName != bucket.Name || mu.ObjectKey != key || mu.UserID != user.Id {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	// Fetch maxParts + 1 to determine if truncated
 	dbParts, err := h.db.ListMultipartUploadParts(r.Context(), uploadID, partNumberMarker, maxParts+1)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

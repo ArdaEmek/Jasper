@@ -1,7 +1,8 @@
 package bucket
 
 import (
-	"encoding/xml"
+	"cmp"
+	"context"
 	"log"
 	"net/http"
 	"s3/internal/database"
@@ -9,87 +10,47 @@ import (
 	"s3/internal/server/utils"
 	"strconv"
 	"strings"
-	"time"
 )
 
-func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
+func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	if apiKey.PermissionLevel == "read_only" {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "The provided API key has read-only permissions and cannot modify resources.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "The provided API key has read-only permissions and cannot modify resources.")
 		return
 	}
 
-	expectedOwner := r.Header.Get("X-Amz-Expected-Bucket-Owner")
-	if expectedOwner == "" {
-		expectedOwner = r.URL.Query().Get("x-amz-expected-bucket-owner")
-	}
-
+	expectedOwner := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
 	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "AccessDenied",
-			Message:   "Access Denied",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
 	if !r.URL.Query().Has("delete") {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidArgument",
-			Message:   "Missing required query parameter: delete",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidArgument", "Missing required query parameter: delete")
 		return
 	}
 
 	var deleteReq utils.DeleteObjectsRequest
-	reader := http.MaxBytesReader(w, r.Body, 2<<20) // 2MB
-	body := utils.NewIdleReader(w, reader, 30*time.Second)
-	decoder := xml.NewDecoder(body)
-	if err := decoder.Decode(&deleteReq); err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "MalformedXML",
-			Message:   "The XML that you provided was not well formed or did not validate against our published schema.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+	if err := utils.ReadXMLBody(w, r, &deleteReq); err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
 	if len(deleteReq.Objects) == 0 {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InvalidArgument",
-			Message:   "No objects specified for deletion.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InvalidArgument", "No objects specified for deletion.")
 		return
 	}
 
 	fs := filesystem.GetInstance()
 	if fs == nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return
 	}
 
 	var deleted []utils.DeletedObject
 	var errors []utils.DeleteError
-
 	for _, obj := range deleteReq.Objects {
 		if obj.Key == "" {
 			errors = append(errors, utils.DeleteError{
@@ -100,9 +61,19 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		// Not supported, and ignoring them would delete a file the client wants to keep
+		if obj.VersionId != "" || obj.LastModifiedTime != "" {
+			errors = append(errors, utils.DeleteError{
+				Key:     obj.Key,
+				Code:    "NotImplemented",
+				Message: "A header that you provided implies functionality that is not implemented.",
+			})
+			continue
+		}
+
 		existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, obj.Key)
 		if err != nil {
-			log.Printf("Database error getting object: %v\n", err)
+			log.Printf("Database error getting object: %v", err)
 			errors = append(errors, utils.DeleteError{
 				Key:     obj.Key,
 				Code:    "InternalError",
@@ -144,19 +115,19 @@ func (h *Handler) multiDeleteHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		files, err := h.db.DeleteObject(r.Context(), bucket.Id, obj.Key)
+		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, obj.Key)
 		if err != nil {
-			log.Printf("Database error deleting object metadata: %v\n", err)
+			log.Printf("Database error deleting object metadata: %v", err)
 			errors = append(errors, utils.DeleteError{
 				Key:     obj.Key,
 				Code:    "InternalError",
-				Message: "Failed to delete object",
+				Message: "An internal error occurred. Try again.",
 			})
 			continue
 		}
 
 		if err := fs.DeleteFiles(files); err != nil {
-			log.Printf("cleanup of deleted object files: %v", err)
+			log.Printf("Failed to delete object files: %v", err)
 		}
 
 		if !deleteReq.Quiet {

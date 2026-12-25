@@ -17,11 +17,11 @@ migrate:
 migrate-status:
 	@dbmate status
 
-# Create DB and cache container
+# Start Jasper and the database
 docker-run:
 	@docker compose up --build
 
-# Shutdown DB and cache container
+# Stop Jasper and the database
 docker-down:
 	@docker compose down
 

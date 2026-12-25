@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+type GetBucketLocationResponse struct {
+	XMLName xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ LocationConstraint"`
+}
+
 type CreateMultipartUploadResponse struct {
 	XMLName  xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ InitiateMultipartUploadResult"`
 	Bucket   string   `xml:"Bucket"`
@@ -29,11 +33,11 @@ type CompleteMultipartUploadResponse struct {
 }
 
 type ObjectItemResponse struct {
-	Key          string    `xml:"Key"`
-	LastModified time.Time `xml:"LastModified"`
-	ETag         string    `xml:"ETag"`
-	Size         int64     `xml:"Size"`
-	Owner        int       `xml:"Owner,omitempty"`
+	Key          string       `xml:"Key"`
+	LastModified time.Time    `xml:"LastModified"`
+	ETag         string       `xml:"ETag"`
+	Size         int64        `xml:"Size"`
+	Owner        *BucketOwner `xml:"Owner,omitempty"`
 }
 
 type CommonPrefixResponse struct {
@@ -50,6 +54,7 @@ type ListBucketResultV2Response struct {
 	IsTruncated           bool                   `xml:"IsTruncated"`
 	ContinuationToken     string                 `xml:"ContinuationToken,omitempty"`
 	NextContinuationToken string                 `xml:"NextContinuationToken,omitempty"`
+	NextMarker            string                 `xml:"NextMarker,omitempty"`
 	StartAfter            string                 `xml:"StartAfter,omitempty"`
 	Contents              []ObjectItemResponse   `xml:"Contents"`
 	CommonPrefixes        []CommonPrefixResponse `xml:"CommonPrefixes,omitempty"`
@@ -74,9 +79,11 @@ type DeleteObjectsRequest struct {
 }
 
 type DeleteObject struct {
-	Key  string `xml:"Key"`
-	ETag string `xml:"ETag,omitempty"`
-	Size *int64 `xml:"Size,omitempty"`
+	Key              string `xml:"Key"`
+	ETag             string `xml:"ETag,omitempty"`
+	Size             *int64 `xml:"Size,omitempty"`
+	VersionId        string `xml:"VersionId,omitempty"`
+	LastModifiedTime string `xml:"LastModifiedTime,omitempty"`
 }
 
 type DeleteObjectsResponse struct {

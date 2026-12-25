@@ -1,6 +1,7 @@
 package bucket
 
 import (
+	"cmp"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
@@ -8,7 +9,6 @@ import (
 )
 
 func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
-	reqID, _ := r.Context().Value("requestID").(string)
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 	user, _ := r.Context().Value("user").(*database.User)
 
@@ -31,17 +31,13 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		bucket.Id,
 		prefix,
+		delimiter,
 		continuationToken,
-		startAfter,
+		cmp.Or(startAfter, query.Get("marker")), // marker is the ListObjects v1 name for start-after
 		maxKeys,
 	)
 	if err != nil {
-		utils.S3ErrorResponse(w, utils.S3Error{
-			Code:      "InternalError",
-			Message:   "An internal error occurred. Try again.",
-			RequestId: reqID,
-			Resource:  r.URL.Path,
-		})
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -56,7 +52,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if fetchOwner && user != nil {
-			item.Owner = user.Id
+			item.Owner = &utils.BucketOwner{ID: strconv.Itoa(user.Id), DisplayName: user.Name}
 		}
 
 		contents = append(contents, item)
@@ -70,6 +66,12 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// ListObjects v1 continues with NextMarker instead of a token
+	nextMarker := ""
+	if query.Get("list-type") != "2" {
+		nextMarker = res.NextContinuationToken
+	}
+
 	utils.S3Response(w, utils.ListBucketResultV2Response{
 		Name:                  bucket.Name,
 		Prefix:                prefix,
@@ -79,6 +81,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		IsTruncated:           res.IsTruncated,
 		ContinuationToken:     continuationToken,
 		NextContinuationToken: res.NextContinuationToken,
+		NextMarker:            nextMarker,
 		StartAfter:            startAfter,
 		Contents:              contents,
 		CommonPrefixes:        commonPrefixes,

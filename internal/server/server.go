@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"net/http"
@@ -27,7 +28,11 @@ type Server struct {
 }
 
 func NewServer() (*http.Server, *http3.Server, error) {
-	port, _ := strconv.Atoi(os.Getenv("PORT"))
+	if err := utils.CheckEnvVariables(); err != nil {
+		return nil, nil, fmt.Errorf("check settings: %w", err)
+	}
+
+	port, _ := strconv.Atoi(os.Getenv("PORT")) // Checked above
 	fm, err := filesystem.New(os.Getenv("STORAGE_DIR"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("initialize storage: %w", err)
@@ -41,6 +46,12 @@ func NewServer() (*http.Server, *http3.Server, error) {
 		db: database.New(),
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := NewServer.db.Ping(ctx); err != nil {
+		return nil, nil, fmt.Errorf("connect to database: %w", err)
+	}
+
 	var tlsConfig *tls.Config
 	if utils.IsHTTP3Enabled {
 		cert := os.Getenv("CERTIFICATE_PUBLIC_KEY")
@@ -51,9 +62,8 @@ func NewServer() (*http.Server, *http3.Server, error) {
 		}
 
 		tlsConfig = &tls.Config{
-			InsecureSkipVerify: utils.IsDev,
-			MinVersion:         tls.VersionTLS13,
-			Certificates:       []tls.Certificate{tlsCert},
+			MinVersion:   tls.VersionTLS13,
+			Certificates: []tls.Certificate{tlsCert},
 		}
 	}
 
@@ -69,13 +79,16 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	var http3Server *http3.Server
 	if utils.IsHTTP3Enabled {
 		http3Server = &http3.Server{
-			Addr:       fmt.Sprintf(":%d", NewServer.port),
-			Handler:    NewServer.RegisterRoutes(),
-			TLSConfig:  http3.ConfigureTLSConfig(tlsConfig),
-			QUICConfig: &quic.Config{},
+			Addr:              fmt.Sprintf(":%d", NewServer.port),
+			Handler:           NewServer.RegisterRoutes(),
+			TLSConfig:         http3.ConfigureTLSConfig(tlsConfig),
+			ReadHeaderTimeout: 10 * time.Second,
+			QUICConfig:        &quic.Config{},
 		}
 		NewServer.http3Server = http3Server
 	}
+
+	go NewServer.cleanUploads()
 
 	return httpServer, http3Server, nil
 }

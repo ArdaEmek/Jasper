@@ -2,11 +2,26 @@ package bucket
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
+	"slices"
+	"strings"
 )
+
+var unsupportedSubresources = []string{
+	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
+	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
+	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "renameObject", "replication",
+	"requestPayment", "retention", "tagging", "uploads", "versionId", "versioning", "versions", "website",
+}
+
+// unsupportedHeaders are the beginnings of header names, so "x-amz-grant-" also covers "x-amz-grant-read"
+var unsupportedHeaders = []string{
+	"x-amz-bucket-object-lock-enabled", "x-amz-copy-source", "x-amz-grant-", "x-amz-if-match-last-modified-time",
+	"x-amz-object-lock-", "x-amz-server-side-encryption", "x-amz-tagging", "x-amz-website-redirect-location",
+	"x-amz-write-offset-bytes",
+}
 
 type Handler struct {
 	db database.Service
@@ -17,23 +32,37 @@ func New() *Handler {
 	return &Handler{db: db}
 }
 
-func (h *Handler) RegisterEndpoints(mux *http.ServeMux) {
-	mux.HandleFunc("GET /", h.listBucketsHandler)
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	bucket, key, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	r.SetPathValue("bucket", bucket)
+	r.SetPathValue("key", key)
 
-	mux.HandleFunc("GET /{bucket}", h.getRouter)
-	mux.HandleFunc("GET /{bucket}/{key...}", h.getRouter)
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		if bucket == "" && key == "" {
+			h.listBucketsHandler(w, r)
+			return
+		}
 
-	mux.HandleFunc("PUT /{bucket}", h.putRouter)
-	mux.HandleFunc("PUT /{bucket}/{key...}", h.putRouter)
-
-	mux.HandleFunc("POST /{bucket}", h.postRouter)
-	mux.HandleFunc("POST /{bucket}/{key...}", h.postRouter)
-
-	mux.HandleFunc("DELETE /{bucket}", h.deleteRouter)
-	mux.HandleFunc("DELETE /{bucket}/{key...}", h.deleteRouter)
+		h.getRouter(w, r)
+	case http.MethodPut:
+		h.putRouter(w, r)
+	case http.MethodPost:
+		h.postRouter(w, r)
+	case http.MethodDelete:
+		h.deleteRouter(w, r)
+	default:
+		w.Header().Set("Allow", "DELETE, GET, HEAD, POST, PUT")
+		utils.S3Fail(w, r, "MethodNotAllowed", "The specified method is not allowed against this resource.")
+	}
 }
 
 func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
+	if hasUnsupportedHeader(r) {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
+		return
+	}
+
 	if r.URL.Query().Has("uploads") {
 		h.middleware(h.createMultipartUploadHandler)(w, r)
 		return
@@ -45,23 +74,30 @@ func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Query().Has("delete") {
-		h.middleware(h.multiDeleteHandler)(w, r)
+		h.middleware(h.delObjectsHandler)(w, r)
 		return
 	}
 
-	utils.S3ErrorResponse(w, utils.S3Error{
-		Code:     "NotImplemented",
-		Message:  "The functionality you requested is not implemented",
-		Resource: r.URL.Path,
-	})
+	utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
 }
 
 func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
+	if !isFeatureSupported(r) {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
+		return
+	}
+
 	key := r.PathValue("key")
 
-	// Checks if request is ListObjects
-	if key == "" || key == "/" {
+	// Checks if request is ListObjects or GetBucketLocation
+	if key == "" {
+		if r.URL.Query().Has("location") {
+			h.middleware(h.getBucketLocationHandler)(w, r)
+			return
+		}
+
 		h.middleware(h.listObjectsHandler)(w, r)
+
 		return
 	}
 
@@ -75,16 +111,21 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
+	if !isFeatureSupported(r) {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
+		return
+	}
+
 	key := r.PathValue("key")
 
 	// Checks if request is PutBucket
-	if key == "" || key == "/" {
+	if key == "" {
 		h.putBucketHandler(w, r)
 		return
 	}
 
-	// Checks if request is UploadPart
-	if r.URL.Query().Has("partNumber") && r.URL.Query().Has("uploadId") {
+	// Checks if request is UploadPart. One of them is enough, or a part with a forgotten one would replace the whole file.
+	if r.URL.Query().Has("partNumber") || r.URL.Query().Has("uploadId") {
 		h.middleware(h.uploadPartHandler)(w, r)
 		return
 	}
@@ -93,10 +134,15 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
+	if !isFeatureSupported(r) {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
+		return
+	}
+
 	key := r.PathValue("key")
 
 	// Checks if request is DeleteBucket
-	if key == "" || key == "/" {
+	if key == "" {
 		h.deleteBucketHandler(w, r)
 		return
 	}
@@ -112,93 +158,26 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reqID, _ := r.Context().Value("requestID").(string)
-
-		// Check auth header
-		authHeader := r.Header.Get("Authorization")
-		querySignature := r.URL.Query().Get("X-Amz-Signature")
-		if authHeader == "" && querySignature == "" {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
-		}
-
-		// Validate token
-		var user *database.User
-		var apiKey *database.ApiKey
-		var authErr *database.AuthError
-
-		if len(authHeader) > 0 {
-			user, apiKey, authErr = h.db.ValidateHeaderAuth(r.Context(), r)
-		} else {
-			user, apiKey, authErr = h.db.ValidatePresignedUrl(r.Context(), r)
-		}
-
-		if authErr != nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      authErr.Code,
-				Message:   authErr.Message,
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
-		}
-
-		if user == nil || apiKey == nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+		user, apiKey, err := utils.Authenticate(r, h.db)
+		if err != nil {
+			utils.S3HandleError(w, r, err)
 			return
 		}
 
 		// Get Bucket
-		bucketName := r.PathValue("bucket")
-		if len(bucketName) < 3 || len(bucketName) > 63 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidBucketName",
-				Message:   "The specified bucket is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
-		}
-
-		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
+		bucket, err := h.db.GetBucketByName(r.Context(), r.PathValue("bucket"))
 		if err != nil {
-			log.Printf("Database error: %v", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3HandleError(w, r, err)
 			return
 		}
 
 		if bucket == nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "NoSuchBucket",
-				Message:   "The specified bucket does not exist",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist.")
 			return
 		}
 
 		if bucket.OwnerId != user.Id {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
 
@@ -213,95 +192,35 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 
 func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reqID, _ := r.Context().Value("requestID").(string)
-
 		var user *database.User
 		var apiKey *database.ApiKey
 
-		authHeader := r.Header.Get("Authorization")
-		querySignature := r.URL.Query().Get("X-Amz-Signature")
-
-		if authHeader == "" && querySignature == "" {
-			if r.URL.Query().Has("X-Amz-Credential") {
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      "AccessDenied",
-					Message:   "Access Denied",
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
-				return
-			}
-		} else {
-			var authErr *database.AuthError
-			if len(authHeader) > 0 {
-				user, apiKey, authErr = h.db.ValidateHeaderAuth(r.Context(), r)
-			} else {
-				user, apiKey, authErr = h.db.ValidatePresignedUrl(r.Context(), r)
-			}
-
-			if authErr != nil {
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      authErr.Code,
-					Message:   authErr.Message,
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
-				return
-			}
-
-			if user == nil || apiKey == nil {
-				utils.S3ErrorResponse(w, utils.S3Error{
-					Code:      "AccessDenied",
-					Message:   "Access Denied",
-					RequestId: reqID,
-					Resource:  r.URL.Path,
-				})
+		// Public files can be read without a login
+		query := r.URL.Query()
+		isAnonymous := r.Header.Get("Authorization") == "" && query.Get("X-Amz-Signature") == "" && !query.Has("X-Amz-Credential")
+		if !isAnonymous {
+			var err error
+			user, apiKey, err = utils.Authenticate(r, h.db)
+			if err != nil {
+				utils.S3HandleError(w, r, err)
 				return
 			}
 		}
 
 		// Get Bucket
-		bucketName := r.PathValue("bucket")
-		if len(bucketName) < 3 || len(bucketName) > 63 {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InvalidBucketName",
-				Message:   "The specified bucket is not valid.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
-		}
-
-		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
+		bucket, err := h.db.GetBucketByName(r.Context(), r.PathValue("bucket"))
 		if err != nil {
-			log.Printf("Database error: %v", err)
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "InternalError",
-				Message:   "An internal error occurred. Try again.",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3HandleError(w, r, err)
 			return
 		}
 
 		if bucket == nil {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "NoSuchBucket",
-				Message:   "The specified bucket does not exist",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
+			utils.S3Fail(w, r, "NoSuchBucket", "The specified bucket does not exist.")
 			return
 		}
 
 		if user != nil && bucket.OwnerId != user.Id {
-			utils.S3ErrorResponse(w, utils.S3Error{
-				Code:      "AccessDenied",
-				Message:   "Access Denied",
-				RequestId: reqID,
-				Resource:  r.URL.Path,
-			})
-			return
+			user, apiKey = nil, nil
 		}
 
 		ctx := context.WithValue(r.Context(), "bucket", bucket)
@@ -311,4 +230,22 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 		next(w, r)
 	}
+}
+
+func isFeatureSupported(r *http.Request) bool {
+	return !hasUnsupportedHeader(r) && !slices.ContainsFunc(unsupportedSubresources, r.URL.Query().Has)
+}
+
+// hasUnsupportedHeader also checks the query, because some SDKs put these headers in presigned links
+func hasUnsupportedHeader(r *http.Request) bool {
+	for _, values := range []map[string][]string{r.Header, r.URL.Query()} {
+		for name := range values {
+			isPrefix := func(prefix string) bool { return strings.HasPrefix(strings.ToLower(name), prefix) }
+			if slices.ContainsFunc(unsupportedHeaders, isPrefix) {
+				return true
+			}
+		}
+	}
+
+	return false
 }

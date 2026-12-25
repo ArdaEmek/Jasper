@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type MultipartUpload struct {
@@ -17,6 +18,8 @@ type MultipartUpload struct {
 	ContentType        *string
 	ContentDisposition *string
 	ContentLanguage    *string
+	ContentEncoding    string
+	CacheControl       string
 	CustomMetadata     map[string]string
 	CreatedAt          time.Time
 	IsPublic           bool
@@ -26,8 +29,8 @@ type MultipartUploadPart struct {
 	PartNumber int
 	ETag       string
 	Size       int64
-	FileID     string
-	CreatedAt  time.Time
+	FileID     string    `xml:"-"`
+	CreatedAt  time.Time `xml:"LastModified"`
 }
 
 var (
@@ -35,7 +38,7 @@ var (
 	ErrPartsChanged = errors.New("parts changed during completion")
 )
 
-func (s *service) CreateMultipartUpload(ctx context.Context, uploadID, bucketName, objectKey string, userID int, contentType, contentDisp, contentLang string, customMeta map[string]string, isPublic bool) error {
+func (s *service) CreateMultipartUpload(ctx context.Context, uploadID, bucketName, objectKey string, userID int, contentType, contentDisp, contentLang, contentEncoding, cacheControl string, customMeta map[string]string, isPublic bool) error {
 	inputMetaJSON, err := json.Marshal(customMeta)
 	if err != nil {
 		return err
@@ -44,17 +47,17 @@ func (s *service) CreateMultipartUpload(ctx context.Context, uploadID, bucketNam
 	query := `
 		INSERT INTO multipart_uploads (
 			upload_id, bucket_name, object_key, user_id, 
-			content_type, content_disposition, content_language, custom_metadata, is_public
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			content_type, content_disposition, content_language, content_encoding, cache_control, custom_metadata, is_public
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`
-	_, err = s.db.Exec(ctx, query, uploadID, bucketName, objectKey, userID, contentType, contentDisp, contentLang, inputMetaJSON, isPublic)
+	_, err = s.db.Exec(ctx, query, uploadID, bucketName, objectKey, userID, contentType, contentDisp, contentLang, contentEncoding, cacheControl, inputMetaJSON, isPublic)
 	return err
 }
 
 func (s *service) GetMultipartUpload(ctx context.Context, uploadID string) (*MultipartUpload, error) {
 	query := `
 		SELECT upload_id, bucket_name, object_key, user_id, 
-		content_type, content_disposition, content_language, custom_metadata, created_at, is_public
+		content_type, content_disposition, content_language, content_encoding, cache_control, custom_metadata, created_at, is_public
 		FROM multipart_uploads 
 		WHERE upload_id = $1
 	`
@@ -65,9 +68,12 @@ func (s *service) GetMultipartUpload(ctx context.Context, uploadID string) (*Mul
 
 	err := row.Scan(
 		&mu.UploadID, &mu.BucketName, &mu.ObjectKey, &mu.UserID,
-		&mu.ContentType, &mu.ContentDisposition, &mu.ContentLanguage,
+		&mu.ContentType, &mu.ContentDisposition, &mu.ContentLanguage, &mu.ContentEncoding, &mu.CacheControl,
 		&customMetaJSON, &mu.CreatedAt, &mu.IsPublic,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoSuchUpload
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -82,23 +88,29 @@ func (s *service) GetMultipartUpload(ctx context.Context, uploadID string) (*Mul
 	return &mu, nil
 }
 
+// SaveMultipartUploadPart returns the file it replaced, so the caller can delete it
 func (s *service) SaveMultipartUploadPart(ctx context.Context, uploadID string, partNumber int, etag string, size int64, fileID string) (*string, error) {
 	query := `
 		INSERT INTO multipart_upload_parts (upload_id, part_number, etag, size, file_id)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (upload_id, part_number) 
-		DO UPDATE SET etag = EXCLUDED.etag, size = EXCLUDED.size, file_id = EXCLUDED.file_id
-		RETURNING (SELECT file_id FROM multipart_upload_parts
-                   WHERE upload_id = $1 AND part_number = $2)
+		DO UPDATE SET etag = EXCLUDED.etag, size = EXCLUDED.size, file_id = EXCLUDED.file_id, created_at = EXCLUDED.created_at
+		RETURNING OLD.file_id
 	`
 
 	var oldFileID *string
 	err := s.db.QueryRow(ctx, query, uploadID, partNumber, etag, size, fileID).Scan(&oldFileID)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // The upload was aborted or completed meanwhile
+		return nil, ErrNoSuchUpload
+	}
+
 	return oldFileID, err
 }
 
 func (s *service) CompleteMultipartUpload(ctx context.Context, uploadID string, used map[int]string,
-	o Object, segs []ObjectSegment) (oldFiles, unused []string, err error) {
+	o Object, segs []ObjectSegment, cond *WriteCondition) (oldFiles, unused []string, err error) {
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -147,7 +159,7 @@ func (s *service) CompleteMultipartUpload(ctx context.Context, uploadID string, 
 		return nil, nil, ErrPartsChanged
 	}
 
-	oldFiles, err = replaceObjectTx(ctx, tx, o, segs)
+	oldFiles, err = replaceObjectTx(ctx, tx, o, segs, cond)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -191,16 +203,49 @@ func (s *service) ListMultipartUploadParts(ctx context.Context, uploadID string,
 	return parts, nil
 }
 
-func (s *service) DeleteMultipartUpload(ctx context.Context, uploadID string) ([]string, error) {
+// ListExpiredUploads returns the IDs of unfinished uploads that got no new part for 24 hours
+func (s *service) ListExpiredUploads(ctx context.Context) ([]string, error) {
 	rows, err := s.db.Query(ctx, `
-		WITH files AS (
-			SELECT file_id FROM multipart_upload_parts WHERE upload_id = $1
-		), del AS (
-			DELETE FROM multipart_uploads WHERE upload_id = $1
-		)
-		SELECT file_id FROM files`, uploadID)
+		SELECT upload_id
+		FROM multipart_uploads u
+		WHERE created_at < NOW() - INTERVAL '24 hours'
+		  AND NOT EXISTS (SELECT 1 FROM multipart_upload_parts p
+		                  WHERE p.upload_id = u.upload_id AND p.created_at > NOW() - INTERVAL '24 hours')`)
 	if err != nil {
 		return nil, err
 	}
+
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// Locks the uploads so a parallel completion cant create ghost files
+func (s *service) DeleteMultipartUpload(ctx context.Context, uploadID string) ([]string, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var one int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM multipart_uploads WHERE upload_id = $1 FOR UPDATE`, uploadID).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoSuchUpload
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := tx.Query(ctx, `DELETE FROM multipart_upload_parts WHERE upload_id = $1 RETURNING file_id`, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	files, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM multipart_uploads WHERE upload_id = $1`, uploadID); err != nil {
+		return nil, err
+	}
+	return files, tx.Commit(ctx)
 }

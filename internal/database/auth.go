@@ -1,13 +1,14 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,8 @@ type AuthError struct {
 	Code    string
 	Message string
 }
+
+var PermissionLevels = []string{"read", "write", "read_write", "full_access"}
 
 // precomputed SHA256 hash of empty string: SHA256("")
 const emptyPayloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -63,19 +66,28 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 
 	// Clock skew check
 	if now.Before(startTime.Add(-5 * time.Minute)) {
-		return nil, nil, &AuthError{"RequestTimeTooSkewed", "Request time is too far in the future"}
+		return nil, nil, &AuthError{"RequestTimeTooSkewed", "The difference between the request time and the server's time is too large."}
 	}
 
 	// Extract access key and fetch user/apikey
 	accessKey := strings.Split(creds, "/")[0]
 	user, apiKey, err := s.GetUserByApiKey(ctx, accessKey)
-	if err != nil || user == nil || apiKey == nil {
-		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist"}
+	if err != nil {
+		log.Printf("Failed to get API key: %v", err)
+		return nil, nil, &AuthError{"InternalError", "An internal error occurred. Try again."}
+	}
+
+	if user == nil || apiKey == nil {
+		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS access key ID that you provided does not exist in our records."}
 	}
 
 	ok := s.verifySigV4(r, signature, apiKey.SecretKey, dateStr, signedHeaders, creds)
 	if !ok {
-		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided"}
+		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided. Check your AWS secret access key and signing method."}
+	}
+
+	if !isEveryAmzHeaderSigned(r, signedHeaders) {
+		return nil, nil, &AuthError{"AccessDenied", "There were headers present in the request which were not signed"}
 	}
 
 	// Validate if apikey has sufficient permissions
@@ -85,13 +97,29 @@ func (s *service) ValidatePresignedUrl(ctx context.Context, r *http.Request) (*U
 
 	// Validate if the presigned url has sufficient permissions
 	scope := query.Get("X-Amz-Scope")
-	if scope != "" {
-		if !s.validatePermissions(scope, r.Method) {
-			return nil, nil, &AuthError{"AccessDenied", "Request method not allowed for this credential scope"}
-		}
+	if scope != "" && !s.validatePermissions(scope, r.Method) {
+		return nil, nil, &AuthError{"AccessDenied", "Request method not allowed for this credential scope"}
 	}
 
 	return user, apiKey, nil
+}
+
+func isEveryAmzHeaderSigned(r *http.Request, signedHeaders string) bool {
+	signed := strings.Split(strings.ToLower(signedHeaders), ";")
+	for name := range r.Header {
+		name = strings.ToLower(name)
+
+		// Always signed therefore official S3 lets clients skip it
+		if name == "x-amz-content-sha256" {
+			continue
+		}
+
+		if strings.HasPrefix(name, "x-amz-") && !slices.Contains(signed, name) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // verifySigV4 creates signature from parameters and checks if it matches the signature given by the client
@@ -100,27 +128,11 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	method := r.Method
 	canonicalURI := r.URL.EscapedPath()
 
-	// Build canonical query, excluding X-Amz-Signature
-	var queryPairs []string
-	for key, values := range query {
-		if strings.EqualFold(key, "X-Amz-Signature") {
-			continue
-		}
-		for _, value := range values {
-			queryPairs = append(queryPairs, fmt.Sprintf("%s=%s", url.QueryEscape(key), url.QueryEscape(value)))
-		}
-	}
-	slices.Sort(queryPairs)
-	canonicalQueryString := strings.Join(queryPairs, "&")
+	// Convert spaces to %20 instead of +
+	query.Del("X-Amz-Signature")
+	canonicalQueryString := strings.ReplaceAll(query.Encode(), "+", "%20")
 
-	// X-Amz-Content-Sha256 contains the actual payload hash or "UNSIGNED-PAYLOAD"
-	payloadHash := r.Header.Get("X-Amz-Content-Sha256")
-	if payloadHash == "" {
-		payloadHash = query.Get("X-Amz-Content-Sha256")
-	}
-	if payloadHash == "" {
-		payloadHash = emptyPayloadHash
-	}
+	payloadHash, _ := PayloadHash(r)
 
 	// Build canonical headers from signed headers
 	canonicalHeaders := buildCanonicalHeaders(r, signedHeaders)
@@ -163,6 +175,7 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	return computedSignature == providedSignature
 }
 
+// buildCanonicalHeaders keeps the order of signedHeaders, because the client already sorted the names
 func buildCanonicalHeaders(r *http.Request, signedHeaders string) string {
 	headers := strings.Split(signedHeaders, ";")
 
@@ -179,10 +192,9 @@ func buildCanonicalHeaders(r *http.Request, signedHeaders string) string {
 			headerValue = r.Header.Get(headerName)
 		}
 
-		headerLine := fmt.Sprintf("%s:%s", lowerHeaderName, strings.TrimSpace(headerValue))
+		headerLine := fmt.Sprintf("%s:%s", lowerHeaderName, strings.Join(strings.Fields(headerValue), " "))
 		headerLines = append(headerLines, headerLine)
 	}
-	slices.Sort(headerLines)
 
 	return strings.Join(headerLines, "\n") + "\n"
 }
@@ -211,6 +223,7 @@ func hmacSHA256(key, data string) string {
 	h.Write([]byte(data))
 	return string(h.Sum(nil))
 }
+
 func hmacHexSHA256(key, data string) string {
 	h := hmac.New(sha256.New, []byte(key))
 	h.Write([]byte(data))
@@ -229,16 +242,27 @@ func extractAuthParam(authHeader, key string) string {
 	return ""
 }
 
+// PayloadHash returns the body hash used in the signature
+// Returns false if the client didn't sign the body
+func PayloadHash(r *http.Request) (string, bool) {
+	defaultHash := emptyPayloadHash
+
+	// Presigned URLs don't sign the body
+	if r.Header.Get("Authorization") == "" {
+		defaultHash = "UNSIGNED-PAYLOAD"
+	}
+
+	hash := cmp.Or(r.Header.Get("X-Amz-Content-Sha256"), r.URL.Query().Get("X-Amz-Content-Sha256"), defaultHash)
+	return hash, hash != "UNSIGNED-PAYLOAD" && !strings.HasPrefix(hash, "STREAMING-")
+}
+
 func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*User, *ApiKey, *AuthError) {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		return nil, nil, &AuthError{"InvalidArgument", "Missing Authorization header"}
 	}
 
-	dateStr := r.Header.Get("X-Amz-Date")
-	if dateStr == "" {
-		dateStr = r.Header.Get("Date")
-	}
+	dateStr := cmp.Or(r.Header.Get("X-Amz-Date"), r.Header.Get("Date"))
 	if dateStr == "" {
 		return nil, nil, &AuthError{"InvalidArgument", "Missing date header"}
 	}
@@ -256,7 +280,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 
 	// Clock skew check
 	if diff > 5*time.Minute {
-		return nil, nil, &AuthError{"RequestTimeTooSkewed", "The difference between the request time and the current time is too large."}
+		return nil, nil, &AuthError{"RequestTimeTooSkewed", "The difference between the request time and the server's time is too large."}
 	}
 
 	parts := strings.Split(authHeader, "Credential=")
@@ -268,8 +292,13 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 	accessKey := strings.Split(credentialScope, "/")[0]
 
 	user, apiKey, err := s.GetUserByApiKey(ctx, accessKey)
-	if err != nil || user == nil {
-		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS Access Key Id you provided does not exist"}
+	if err != nil {
+		log.Printf("Failed to get API key: %v", err)
+		return nil, nil, &AuthError{"InternalError", "An internal error occurred. Try again."}
+	}
+
+	if user == nil || apiKey == nil {
+		return nil, nil, &AuthError{"InvalidAccessKeyId", "The AWS access key ID that you provided does not exist in our records."}
 	}
 
 	signedHeaders := extractAuthParam(parts[1], "SignedHeaders")
@@ -277,7 +306,7 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 
 	ok := s.verifySigV4(r, signature, apiKey.SecretKey, dateStr, signedHeaders, credentialScope)
 	if !ok {
-		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided"}
+		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided. Check your AWS secret access key and signing method."}
 	}
 
 	// Validate if apikey has sufficient permissions
