@@ -27,7 +27,11 @@ type Server struct {
 }
 
 func NewServer() (*http.Server, *http3.Server, error) {
-	port, _ := strconv.Atoi(os.Getenv("PORT"))
+	if err := utils.CheckEnvVariables(); err != nil {
+		return nil, nil, fmt.Errorf("check settings: %w", err)
+	}
+
+	port, _ := strconv.Atoi(os.Getenv("PORT")) // Checked above
 	fm, err := filesystem.New(os.Getenv("STORAGE_DIR"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("initialize storage: %w", err)

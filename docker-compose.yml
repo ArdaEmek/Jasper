@@ -9,7 +9,7 @@ services:
       - ${PORT}:${PORT}
       - ${PORT}:${PORT}/udp
     environment:
-      HTTP3_ENABLED: ${HTTP3_ENABLED:-true}
+      HTTP3_ENABLED: ${HTTP3_ENABLED}
       STORAGE_DIR: "/app/data"
       PORT: ${PORT}
       DB_HOST: "db"

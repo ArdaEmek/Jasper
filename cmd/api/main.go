@@ -67,7 +67,7 @@ func main() {
 			}
 		}()
 	} else {
-		log.Println("HTTP/3 server is disabled")
+		log.Println("HTTP/3 and TLS are disabled, traffic is not encrypted")
 	}
 
 	// Start HTTP/1.1 server
