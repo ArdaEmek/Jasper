@@ -49,6 +49,7 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 	fileID := ksuid.New().String()
 	fw, err := fs.WriteFile(fileID)
 	if err != nil {
+		log.Printf("Error creating file: %v", err)
 		S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
 		return nil
 	}
