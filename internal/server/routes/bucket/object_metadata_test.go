@@ -46,6 +46,10 @@ func TestMetadataAndACL(t *testing.T) {
 		{"", "X-Amz-Meta-Color", "Red", "", map[string]string{"color": "Red"}, false},
 		{"", "X-Amz-Meta-A", strings.Repeat("a", 2047), "", map[string]string{"a": strings.Repeat("a", 2047)}, false},
 		{"", "X-Amz-Meta-A", strings.Repeat("a", 2048), "MetadataTooLarge", nil, false},
+		// The JavaScript SDK puts the metadata in the link, it used to be lost. A header wins over the link.
+		{"x-amz-meta-color=Red", "X-Amz-Acl", "", "", map[string]string{"color": "Red"}, false},
+		{"x-amz-meta-color=Red", "X-Amz-Meta-Color", "Blue", "", map[string]string{"color": "Blue"}, false},
+		{"x-amz-meta-a=" + strings.Repeat("a", 2048), "X-Amz-Acl", "", "MetadataTooLarge", nil, false},
 	}
 
 	for name, handler := range handlers {

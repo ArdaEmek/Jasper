@@ -44,12 +44,16 @@ func ReadObjectData(w http.ResponseWriter, r *http.Request) *database.Object {
 	}
 
 	customMetadataSize := 0
-	const metaPrefix = "X-Amz-Meta-"
-	for key, val := range r.Header {
-		if strings.HasPrefix(key, metaPrefix) && len(val) > 0 {
-			k := strings.ToLower(key[len(metaPrefix):])
-			obj.CustomMetadata[k] = val[0]
-			customMetadataSize += len(k) + len(val[0])
+	const metaPrefix = "x-amz-meta-"
+
+	// Some SDKs put the metadata in presigned links. The headers come last, so they win.
+	for _, values := range []map[string][]string{r.URL.Query(), r.Header} {
+		for name, val := range values {
+			k, isMetadata := strings.CutPrefix(strings.ToLower(name), metaPrefix)
+			if isMetadata && len(val) > 0 {
+				obj.CustomMetadata[k] = val[0]
+				customMetadataSize += len(k) + len(val[0])
+			}
 		}
 	}
 
