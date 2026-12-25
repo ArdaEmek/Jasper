@@ -59,6 +59,9 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if objectData.ContentLanguage != "" {
 		w.Header().Set("Content-Language", objectData.ContentLanguage)
 	}
+	if objectData.ContentEncoding != "" {
+		w.Header().Set("Content-Encoding", objectData.ContentEncoding)
+	}
 	if objectData.ETag != "" {
 		w.Header().Set("ETag", `"`+objectData.ETag+`"`)
 	}
@@ -72,6 +75,9 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "sandbox")
 	} else {
 		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	if objectData.CacheControl != "" {
+		w.Header().Set("Cache-Control", objectData.CacheControl)
 	}
 
 	// Custom query headers coming from signed requests

@@ -272,7 +272,7 @@ func TestConditionalMultipartKeepsUpload(t *testing.T) {
 	if err := putObject(s, bucketID, "k", "old", WriteCondition{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", nil, false); err != nil {
+	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", "", "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SaveMultipartUploadPart(ctx, "up", 1, "etag", 1, "part"); err != nil {
@@ -290,5 +290,36 @@ func TestConditionalMultipartKeepsUpload(t *testing.T) {
 	}
 	if err := complete(WriteCondition{IfMatch: `"old"`}); err != nil {
 		t.Fatalf("retry: %v", err)
+	}
+}
+
+// All of these headers are text, so the compiler can't notice if two of them are swapped.
+func TestSaveContentHeaders(t *testing.T) {
+	s, bucketID := newTestDB(t)
+	ctx := context.Background()
+
+	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "type", "disposition", "language", "encoding", "cache", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	mu, err := s.GetMultipartUpload(ctx, "up")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.ReplaceObject(ctx, Object{
+		ObjectId: "id", BucketId: bucketID, ObjectKey: "k", ETag: "etag", ContentType: *mu.ContentType, ContentDisposition: *mu.ContentDisposition,
+		ContentLanguage: *mu.ContentLanguage, ContentEncoding: mu.ContentEncoding, CacheControl: mu.CacheControl,
+	}, nil, &WriteCondition{}); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := s.GetObjectByKey(ctx, bucketID, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"type", "disposition", "language", "encoding", "cache"}
+	got := []string{obj.ContentType, obj.ContentDisposition, obj.ContentLanguage, obj.ContentEncoding, obj.CacheControl}
+	if !slices.Equal(got, want) {
+		t.Errorf("want %q, got %q", want, got)
 	}
 }

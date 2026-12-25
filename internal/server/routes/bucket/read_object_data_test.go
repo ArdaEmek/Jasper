@@ -11,7 +11,7 @@ import (
 
 type objectInputDB struct{ signedBodyDB }
 
-func (db *objectInputDB) CreateMultipartUpload(context.Context, string, string, string, int, string, string, string, map[string]string, bool) error {
+func (db *objectInputDB) CreateMultipartUpload(context.Context, string, string, string, int, string, string, string, string, string, map[string]string, bool) error {
 	db.changed = true
 	return nil
 }
@@ -35,9 +35,12 @@ func TestObjectInput(t *testing.T) {
 		{"longest language", "k", "Content-Language", strings.Repeat("l", 50), ""},
 		{"language too long", "k", "Content-Language", strings.Repeat("l", 51), "MetadataTooLarge"},
 		{"headers too long together", "k", "Content-Disposition", strings.Repeat("d", 2048), "MetadataTooLarge"},
+		{"cache rule too long", "k", "Cache-Control", strings.Repeat("c", 2048), "MetadataTooLarge"},
 		{"type with broken UTF-8", "k", "Content-Type", "t\xff", "InvalidArgument"},
 		{"language with broken UTF-8", "k", "Content-Language", "l\xff", "InvalidArgument"},
 		{"file name with broken UTF-8", "k", "Content-Disposition", "d\xff", "InvalidArgument"},
+		{"cache rule with broken UTF-8", "k", "Cache-Control", "c\xff", "InvalidArgument"},
+		{"encoding with broken UTF-8", "k", "Content-Encoding", "e\xff", "InvalidArgument"},
 		{"file name with an umlaut", "k", "Content-Disposition", `attachment; filename="ü.txt"`, ""},
 	}
 

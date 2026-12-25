@@ -269,7 +269,7 @@ How public access behaves:
 - **Anonymous access covers `GET` and `HEAD` of a single object only.** Listing, uploading, deleting, and every other operation still require a signed request.
 - **Private and missing keys look the same.** An anonymous request for a private object or for a key that doesn't exist returns `AccessDenied`, so keys can't be probed.
 - **Overwriting resets visibility.** Uploading over a public key without `public-read` makes it private again, as in S3.
-- **Headers on anonymous responses:** `Cache-Control: public, max-age=300`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`, so uploaded HTML and SVG can't run scripts with your server's privileges. Authenticated responses use `Cache-Control: private, no-store`.
+- **Headers on anonymous responses:** `Cache-Control: public, max-age=300`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`, so uploaded HTML and SVG can't run scripts with your server's privileges. Authenticated responses use `Cache-Control: private, no-store`. A `Cache-Control` sent with the upload replaces both defaults, also for private objects.
 - Changing visibility of an existing object (`PutObjectAcl`) is not implemented yet; re-upload the object with the desired ACL.
 
 ## Supported S3 Operations

@@ -11,7 +11,7 @@ import (
 func TestAbortDuringComplete(t *testing.T) {
 	s, bucketID := newTestDB(t)
 	ctx := context.Background()
-	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", nil, false); err != nil {
+	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", "", "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SaveMultipartUploadPart(ctx, "up", 1, "etag", 1, "part"); err != nil {
@@ -53,7 +53,7 @@ func TestAbortDuringComplete(t *testing.T) {
 func TestAbortMultipartUpload(t *testing.T) {
 	s, _ := newTestDB(t)
 	ctx := context.Background()
-	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", nil, false); err != nil {
+	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", "", "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	for i, id := range []string{"part1", "part2"} {
@@ -76,7 +76,7 @@ func TestAbortMultipartUpload(t *testing.T) {
 func TestSavePartAfterAbort(t *testing.T) {
 	s, _ := newTestDB(t)
 	ctx := context.Background()
-	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", nil, false); err != nil {
+	if err := s.CreateMultipartUpload(ctx, "up", "bkt", "k", 1, "text/plain", "", "", "", "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DeleteMultipartUpload(ctx, "up"); err != nil {

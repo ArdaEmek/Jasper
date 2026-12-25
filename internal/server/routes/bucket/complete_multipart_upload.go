@@ -143,6 +143,8 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		ContentType:        contentType,
 		ContentDisposition: contentDisp,
 		ContentLanguage:    contentLang,
+		ContentEncoding:    mu.ContentEncoding,
+		CacheControl:       mu.CacheControl,
 		CustomMetadata:     mu.CustomMetadata,
 		ETag:               finalEtag,
 		IsPublic:           mu.IsPublic,

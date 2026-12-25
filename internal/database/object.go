@@ -19,6 +19,8 @@ type Object struct {
 	ContentType        string
 	ContentDisposition string
 	ContentLanguage    string
+	ContentEncoding    string
+	CacheControl       string
 	CustomMetadata     map[string]string
 	ETag               string
 	CreatedAt          time.Time
@@ -37,7 +39,7 @@ func (s *service) GetObject(ctx context.Context, objectId string) (*Object, erro
 	var customMetaBytes []byte
 
 	query := `
-		SELECT object_id, bucket_id, object_key, size_bytes, content_type, etag, content_disposition, content_language, custom_metadata, created_at, is_public
+		SELECT object_id, bucket_id, object_key, size_bytes, content_type, etag, content_disposition, content_language, content_encoding, cache_control, custom_metadata, created_at, is_public
 		FROM objects
 		WHERE object_id = $1
 	`
@@ -51,6 +53,8 @@ func (s *service) GetObject(ctx context.Context, objectId string) (*Object, erro
 		&obj.ETag,
 		&obj.ContentDisposition,
 		&obj.ContentLanguage,
+		&obj.ContentEncoding,
+		&obj.CacheControl,
 		&customMetaBytes,
 		&obj.CreatedAt,
 		&obj.IsPublic,
@@ -74,7 +78,7 @@ func (s *service) GetObjectByKey(ctx context.Context, bucketId int, objectKey st
 	var customMetaBytes []byte
 
 	query := `
-		SELECT object_id, bucket_id, object_key, size_bytes, content_type, etag, content_disposition, content_language, custom_metadata, created_at, is_public
+		SELECT object_id, bucket_id, object_key, size_bytes, content_type, etag, content_disposition, content_language, content_encoding, cache_control, custom_metadata, created_at, is_public
 		FROM objects
 		WHERE bucket_id = $1 AND object_key = $2
 	`
@@ -88,6 +92,8 @@ func (s *service) GetObjectByKey(ctx context.Context, bucketId int, objectKey st
 		&obj.ETag,
 		&obj.ContentDisposition,
 		&obj.ContentLanguage,
+		&obj.ContentEncoding,
+		&obj.CacheControl,
 		&customMetaBytes,
 		&obj.CreatedAt,
 		&obj.IsPublic,
