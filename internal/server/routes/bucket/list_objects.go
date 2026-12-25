@@ -52,7 +52,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if fetchOwner && user != nil {
-			item.Owner = user.Id
+			item.Owner = &utils.BucketOwner{ID: strconv.Itoa(user.Id), DisplayName: user.Name}
 		}
 
 		contents = append(contents, item)

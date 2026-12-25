@@ -33,11 +33,11 @@ type CompleteMultipartUploadResponse struct {
 }
 
 type ObjectItemResponse struct {
-	Key          string    `xml:"Key"`
-	LastModified time.Time `xml:"LastModified"`
-	ETag         string    `xml:"ETag"`
-	Size         int64     `xml:"Size"`
-	Owner        int       `xml:"Owner,omitempty"`
+	Key          string       `xml:"Key"`
+	LastModified time.Time    `xml:"LastModified"`
+	ETag         string       `xml:"ETag"`
+	Size         int64        `xml:"Size"`
+	Owner        *BucketOwner `xml:"Owner,omitempty"`
 }
 
 type CommonPrefixResponse struct {

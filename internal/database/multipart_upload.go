@@ -29,8 +29,8 @@ type MultipartUploadPart struct {
 	PartNumber int
 	ETag       string
 	Size       int64
-	FileID     string
-	CreatedAt  time.Time
+	FileID     string    `xml:"-"`
+	CreatedAt  time.Time `xml:"LastModified"`
 }
 
 var (
