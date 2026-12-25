@@ -11,16 +11,24 @@ import (
 func TestUnsupportedOperations(t *testing.T) {
 	h := &Handler{}
 	cases := []struct {
-		method, url, key, copySource string
-		want                         int
+		method, url, key, header string
+		want                     int
 	}{
 		{http.MethodPut, "/bkt/k?acl", "k", "", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k?tagging", "k", "", http.StatusNotImplemented},
-		{http.MethodPut, "/bkt/k", "k", "/bkt/other", http.StatusNotImplemented},
-		{http.MethodPut, "/bkt/k?partNumber=1&uploadId=u", "k", "/bkt/other", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Copy-Source", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k?partNumber=1&uploadId=u", "k", "X-Amz-Copy-Source", http.StatusNotImplemented},
 		// The JavaScript SDK puts the copy source in the link, this used to replace the object with an empty one.
 		{http.MethodPut, "/bkt/k?x-amz-copy-source=%2Fbkt%2Fother", "k", "", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k?partNumber=1&uploadId=u&x-amz-copy-source=%2Fbkt%2Fother", "k", "", http.StatusNotImplemented},
+		// These used to be ignored, so the client thought the file was encrypted, locked or tagged.
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Server-Side-Encryption", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Server-Side-Encryption-Customer-Key", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Object-Lock-Mode", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k?x-amz-object-lock-mode=COMPLIANCE", "k", "", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Tagging", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Grant-Read", http.StatusNotImplemented},
+		{http.MethodPost, "/bkt/k?uploads", "k", "X-Amz-Server-Side-Encryption", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt?versioning", "", "", http.StatusNotImplemented},
 		{http.MethodDelete, "/bkt/k?tagging", "k", "", http.StatusNotImplemented},
 		{http.MethodDelete, "/bkt?policy", "", "", http.StatusNotImplemented},
@@ -31,6 +39,8 @@ func TestUnsupportedOperations(t *testing.T) {
 		{http.MethodGet, "/bkt/k?attributes", "k", "", http.StatusNotImplemented},
 		// Supported: gets past the guard, then fails auth because the request is unsigned.
 		{http.MethodPut, "/bkt/k?x-amz-acl=public-read", "k", "", http.StatusForbidden},
+		{http.MethodPut, "/bkt/k", "k", "X-Amz-Meta-Color", http.StatusForbidden},
+		{http.MethodPost, "/bkt/k?uploads", "k", "", http.StatusForbidden},
 		{http.MethodDelete, "/bkt/k", "k", "", http.StatusForbidden},
 		{http.MethodGet, "/bkt?list-type=2", "", "", http.StatusForbidden},
 		{http.MethodGet, "/bkt?location", "", "", http.StatusForbidden},
@@ -41,21 +51,23 @@ func TestUnsupportedOperations(t *testing.T) {
 		r := httptest.NewRequest(c.method, c.url, nil)
 		r.SetPathValue("bucket", "bkt")
 		r.SetPathValue("key", c.key)
-		if c.copySource != "" {
-			r.Header.Set("X-Amz-Copy-Source", c.copySource)
+		if c.header != "" {
+			r.Header.Set(c.header, "value")
 		}
 
 		w := httptest.NewRecorder()
 		switch c.method {
 		case http.MethodPut:
 			h.putRouter(w, r)
+		case http.MethodPost:
+			h.postRouter(w, r)
 		case http.MethodDelete:
 			h.deleteRouter(w, r)
 		default:
 			h.getRouter(w, r)
 		}
 		if w.Code != c.want {
-			t.Errorf("%s %s (copy %q): want %d, got %d", c.method, c.url, c.copySource, c.want, w.Code)
+			t.Errorf("%s %s (header %q): want %d, got %d", c.method, c.url, c.header, c.want, w.Code)
 		}
 	}
 }

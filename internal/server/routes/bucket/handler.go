@@ -6,13 +6,20 @@ import (
 	"s3/internal/database"
 	"s3/internal/server/utils"
 	"slices"
+	"strings"
 )
 
 var unsupportedSubresources = []string{
 	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
 	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
 	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "replication",
-	"requestPayment", "retention", "tagging", "uploads", "versioning", "versions", "website", "x-amz-copy-source",
+	"requestPayment", "retention", "tagging", "uploads", "versioning", "versions", "website",
+}
+
+// unsupportedHeaders are the beginnings of header names, so "x-amz-grant-" also covers "x-amz-grant-read"
+var unsupportedHeaders = []string{
+	"x-amz-copy-source", "x-amz-grant-", "x-amz-object-lock-", "x-amz-server-side-encryption", "x-amz-tagging",
+	"x-amz-website-redirect-location",
 }
 
 type Handler struct {
@@ -41,6 +48,11 @@ func (h *Handler) RegisterEndpoints(mux *http.ServeMux) {
 }
 
 func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
+	if hasUnsupportedHeader(r) {
+		utils.S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
+		return
+	}
+
 	if r.URL.Query().Has("uploads") {
 		h.middleware(h.createMultipartUploadHandler)(w, r)
 		return
@@ -263,6 +275,19 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func isFeatureSupported(r *http.Request) bool {
-	return r.Header.Get("X-Amz-Copy-Source") == "" &&
-		!slices.ContainsFunc(unsupportedSubresources, r.URL.Query().Has)
+	return !hasUnsupportedHeader(r) && !slices.ContainsFunc(unsupportedSubresources, r.URL.Query().Has)
+}
+
+// hasUnsupportedHeader also checks the query, because some SDKs put these headers in presigned links
+func hasUnsupportedHeader(r *http.Request) bool {
+	for _, values := range []map[string][]string{r.Header, r.URL.Query()} {
+		for name := range values {
+			isPrefix := func(prefix string) bool { return strings.HasPrefix(strings.ToLower(name), prefix) }
+			if slices.ContainsFunc(unsupportedHeaders, isPrefix) {
+				return true
+			}
+		}
+	}
+
+	return false
 }

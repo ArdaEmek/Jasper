@@ -249,6 +249,8 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 #### Unsupported Operations
 `GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing.
 
+Requests with headers Jasper can't act on are refused the same way: `x-amz-server-side-encryption*`, `x-amz-object-lock-*`, `x-amz-tagging`, `x-amz-grant-*` and `x-amz-website-redirect-location`. Files are stored unencrypted, so if your tool always asks for encryption, turn that option off.
+
 #### Request Limits and Timeouts
 
 - `PutObject` and `UploadPart` reject request bodies larger than **5 GiB** with `EntityTooLarge`.
