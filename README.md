@@ -152,7 +152,8 @@ when using the example certificate mount, set them to `/app/certs/cert.pem` and
 
 The consuming project should run the migration task successfully before rolling out
 the Jasper container; Jasper does not apply migrations automatically during server
-startup.
+startup. The database must already be running: if Jasper can't reach it,
+the server stops with an error.
 
 ### HTTP/3 Protocol Upgrade
 
@@ -241,7 +242,7 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 | `GET`  | `/`      | List all buckets owned by the authenticated user |
 | `GET`    | `/{bucket}`       | List objects in a bucket (`ListObjectsV2`) |
 | `GET`    | `/{bucket}?location` | Get the bucket location (always `us-east-1`) |
-| `PUT`    | `/{bucket}`       | Create a new bucket |
+| `PUT`    | `/{bucket}`       | Create a new bucket. The name has 3-63 lowercase letters, digits, dots or hyphens, as in S3; `admin` is not allowed |
 | `DELETE` | `/{bucket}`       | Delete an empty bucket (`BucketNotEmpty` if it still has objects or unfinished multipart uploads) |
 
 </details>
