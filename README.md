@@ -195,7 +195,7 @@ Admin endpoints require the `ADMIN_ENDPOINT_KEY` in the `Authorization` header.
 |--------|------------------|--------------------|
 | `GET`  | `/admin/user`    | Get user by ID (requires JSON body: `{"id": 1}`) |
 | `POST` | `/admin/user`    | Create a new user (requires JSON body: `{"username": "user", "email": "user@example.com"}`) |
-| `POST` | `/admin/apikey`  | Generate API key for user (requires JSON body: `{"user_id": 1, "permission_level": "read_write"}`) |
+| `POST` | `/admin/apikey`  | Generate API key for user (requires JSON body: `{"user_id": 1, "permission_level": "read_write"}`). Levels: `read`, `write`, `read_write` and `full_access` (same as `read_write`) |
 | `GET`  | `/admin/apikey`  | Get all API keys for user (requires JSON body: `{"id": 1}`) |
 
 ### S3-Compatible Endpoints

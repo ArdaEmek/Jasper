@@ -83,3 +83,13 @@ func TestCanonicalHeaderSpaces(t *testing.T) {
 		t.Errorf("want %q, got %q", want, got)
 	}
 }
+
+// A name in PermissionLevels that validatePermissions doesn't know would create useless keys.
+func TestPermissionLevels(t *testing.T) {
+	s := &service{}
+	for _, level := range PermissionLevels {
+		if !s.validatePermissions(level, http.MethodGet) && !s.validatePermissions(level, http.MethodPut) {
+			t.Errorf("%s: want it to allow reading or writing, got neither", level)
+		}
+	}
+}

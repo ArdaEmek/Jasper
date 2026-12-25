@@ -20,6 +20,8 @@ type AuthError struct {
 	Message string
 }
 
+var PermissionLevels = []string{"read", "write", "read_write", "full_access"}
+
 // precomputed SHA256 hash of empty string: SHA256("")
 const emptyPayloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 

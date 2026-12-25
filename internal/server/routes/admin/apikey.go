@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"s3/internal/database"
 	"s3/internal/server/utils"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -71,6 +74,11 @@ func (h *Handler) apikeyPOST(w http.ResponseWriter, r *http.Request) {
 
 	if data.UserId == 0 || data.PermissionLevel == "" {
 		utils.ErrorResponse(w, "Missing fields", http.StatusBadRequest)
+		return
+	}
+
+	if !slices.Contains(database.PermissionLevels, data.PermissionLevel) {
+		utils.ErrorResponse(w, "permission_level must be one of: "+strings.Join(database.PermissionLevels, ", "), http.StatusBadRequest)
 		return
 	}
 
