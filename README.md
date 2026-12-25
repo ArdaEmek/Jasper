@@ -166,6 +166,35 @@ Browsers discover HTTP/3 automatically:
 
 > **Chrome + self-signed certs:** Chrome won't upgrade to HTTP/3 with untrusted certificates. Either add the cert to your OS trust store or launch Chrome with `--origin-to-force-quic-on=localhost:8080`.
 
+### Behind a Reverse Proxy
+
+A proxy such as Caddy or nginx can handle HTTPS for Jasper. Leave both certificate paths empty, so Jasper runs on plain HTTP.
+
+The proxy must not change the URL or the `Host` header, because S3 signatures are made from both. File names with `//` also only work if the proxy keeps them as they are.
+
+**Caddy** does this by default:
+
+```caddy
+s3.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Don't add `uri`, `rewrite` or `handle_path`, they change the URL.
+
+**nginx** needs these settings inside your HTTPS `server` block:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;  # No slash at the end, or nginx changes the URL
+    proxy_set_header Host $http_host;
+    client_max_body_size 0;            # The default refuses uploads over 1 MB
+    proxy_request_buffering off;       # Don't save the whole upload in nginx first
+}
+```
+
+> **Important:** Port `8080` is not encrypted in this setup, so don't open it to the internet. With Docker, use `-p 127.0.0.1:8080:8080` instead of the two `-p` options above.
+
 ## Environment Variables
 
 There are no default values. If a required variable is missing, the server stops and names it. `env.example` has an example for each. The Docker image already sets `PORT`, `HTTP3_ENABLED` and `STORAGE_DIR`.
