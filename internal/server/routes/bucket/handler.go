@@ -31,20 +31,29 @@ func New() *Handler {
 	return &Handler{db: db}
 }
 
-func (h *Handler) RegisterEndpoints(mux *http.ServeMux) {
-	mux.HandleFunc("GET /", h.listBucketsHandler)
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	bucket, key, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	r.SetPathValue("bucket", bucket)
+	r.SetPathValue("key", key)
 
-	mux.HandleFunc("GET /{bucket}", h.getRouter)
-	mux.HandleFunc("GET /{bucket}/{key...}", h.getRouter)
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		if bucket == "" && key == "" {
+			h.listBucketsHandler(w, r)
+			return
+		}
 
-	mux.HandleFunc("PUT /{bucket}", h.putRouter)
-	mux.HandleFunc("PUT /{bucket}/{key...}", h.putRouter)
-
-	mux.HandleFunc("POST /{bucket}", h.postRouter)
-	mux.HandleFunc("POST /{bucket}/{key...}", h.postRouter)
-
-	mux.HandleFunc("DELETE /{bucket}", h.deleteRouter)
-	mux.HandleFunc("DELETE /{bucket}/{key...}", h.deleteRouter)
+		h.getRouter(w, r)
+	case http.MethodPut:
+		h.putRouter(w, r)
+	case http.MethodPost:
+		h.postRouter(w, r)
+	case http.MethodDelete:
+		h.deleteRouter(w, r)
+	default:
+		w.Header().Set("Allow", "DELETE, GET, HEAD, POST, PUT")
+		utils.S3Fail(w, r, "MethodNotAllowed", "The specified method is not allowed against this resource.")
+	}
 }
 
 func (h *Handler) postRouter(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +89,7 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 
 	// Checks if request is ListObjects or GetBucketLocation
-	if key == "" || key == "/" {
+	if key == "" {
 		if r.URL.Query().Has("location") {
 			h.middleware(h.getBucketLocationHandler)(w, r)
 			return
@@ -109,7 +118,7 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 
 	// Checks if request is PutBucket
-	if key == "" || key == "/" {
+	if key == "" {
 		h.putBucketHandler(w, r)
 		return
 	}
@@ -132,7 +141,7 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 
 	// Checks if request is DeleteBucket
-	if key == "" || key == "/" {
+	if key == "" {
 		h.deleteBucketHandler(w, r)
 		return
 	}

@@ -72,6 +72,9 @@ var s3StatusMap = map[string]int{
 	"InvalidPart":               http.StatusBadRequest,
 	"InvalidRequest":            http.StatusBadRequest,
 
+	// 405 - Method Not Allowed
+	"MethodNotAllowed": http.StatusMethodNotAllowed,
+
 	// 409 - Conflict
 	"BucketNotEmpty":          http.StatusConflict,
 	"BucketAlreadyOwnedByYou": http.StatusConflict,

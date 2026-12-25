@@ -7,15 +7,18 @@ import (
 )
 
 func (s *Server) RegisterRoutes() http.Handler {
-	mux := http.NewServeMux()
+	adminMux := http.NewServeMux()
+	admin.New().RegisterEndpoints(adminMux)
 
-	// Admin Routes
-	adminR := admin.New()
-	adminR.RegisterEndpoints(mux)
-
-	// Bucket Routes
 	bucketR := bucket.New()
-	bucketR.RegisterEndpoints(mux)
 
-	return s.corsMiddleware(mux)
+	return s.corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The pattern is empty if the request isn't for an admin page
+		if _, pattern := adminMux.Handler(r); pattern != "" {
+			adminMux.ServeHTTP(w, r)
+			return
+		}
+
+		bucketR.ServeHTTP(w, r)
+	}))
 }
