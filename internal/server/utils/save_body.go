@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"hash/crc64"
 	"io"
@@ -32,8 +33,8 @@ type SavedBody struct {
 }
 
 // SaveBody stores the request body as a new file and checks its size and checksums
-// If it returns nil, the error is already answered and no file is left behind
-func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager) *SavedBody {
+// If it returns an error, no file is left behind
+func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager) (*SavedBody, error) {
 	const maxBodySize = 5 << 30 // 5GB
 	bodyLimit := int64(maxBodySize)
 	streaming := strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-")
@@ -42,16 +43,13 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 	}
 
 	if r.ContentLength > bodyLimit {
-		S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed object size.")
-		return nil
+		return nil, S3Error{Code: "EntityTooLarge", Message: "Your proposed upload exceeds the maximum allowed object size."}
 	}
 
 	fileID := ksuid.New().String()
 	fw, err := fs.WriteFile(fileID)
 	if err != nil {
-		log.Printf("Error creating file: %v", err)
-		S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return nil
+		return nil, fmt.Errorf("create file: %w", err)
 	}
 	defer fw.Abort() // removes the file on every return before Close
 
@@ -72,13 +70,11 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 	if streaming {
 		decodedLen, err = strconv.ParseInt(r.Header.Get("X-Amz-Decoded-Content-Length"), 10, 64)
 		if err != nil || decodedLen < 0 {
-			S3Fail(w, r, "MissingContentLength", "You must provide the Content-Length HTTP header.")
-			return nil
+			return nil, S3Error{Code: "MissingContentLength", Message: "You must provide the Content-Length HTTP header."}
 		}
 
 		if decodedLen > maxBodySize {
-			S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed object size.")
-			return nil
+			return nil, S3Error{Code: "EntityTooLarge", Message: "Your proposed upload exceeds the maximum allowed object size."}
 		}
 
 		chunked = NewChunkedReader(body)
@@ -91,38 +87,32 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 
 		switch {
 		case errors.Is(err, ErrBadChunk), errors.Is(err, io.ErrUnexpectedEOF):
-			S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
+			return nil, S3Error{Code: "IncompleteBody", Message: "You did not provide the number of bytes specified by the Content-Length HTTP header."}
 		case errors.As(err, &maxBytesError):
-			S3Fail(w, r, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed object size.")
+			return nil, S3Error{Code: "EntityTooLarge", Message: "Your proposed upload exceeds the maximum allowed object size."}
 		case ClientGone(r, err):
-			return nil
+			return nil, ErrClientGone
 		default:
-			log.Printf("Error writing file: %v", err)
-			S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+			return nil, fmt.Errorf("write file: %w", err)
 		}
-		return nil
 	}
 
 	if chunked != nil && size != decodedLen {
-		S3Fail(w, r, "IncompleteBody", "You did not provide the number of bytes specified by the Content-Length HTTP header.")
-		return nil
+		return nil, S3Error{Code: "IncompleteBody", Message: "You did not provide the number of bytes specified by the Content-Length HTTP header."}
 	}
 
 	if isBodySigned && !strings.EqualFold(signedHash, hex.EncodeToString(sha256Hash.Sum(nil))) {
-		S3Fail(w, r, "XAmzContentSHA256Mismatch", "The provided 'x-amz-content-sha256' header does not match what was computed.")
-		return nil
+		return nil, S3Error{Code: "XAmzContentSHA256Mismatch", Message: "The provided 'x-amz-content-sha256' header does not match what was computed."}
 	}
 
 	md5Sum := md5Hash.Sum(nil)
 	if md5Header := r.Header.Get("Content-MD5"); md5Header != "" {
 		clientMD5, err := base64.StdEncoding.DecodeString(md5Header)
 		if err != nil || len(clientMD5) != md5.Size {
-			S3Fail(w, r, "InvalidDigest", "The Content-MD5 or checksum value that you specified is not valid.")
-			return nil
+			return nil, S3Error{Code: "InvalidDigest", Message: "The Content-MD5 or checksum value that you specified is not valid."}
 		}
 		if !bytes.Equal(clientMD5, md5Sum) {
-			S3Fail(w, r, "BadDigest", "The Content-MD5 or checksum value that you specified did not match what the server received.")
-			return nil
+			return nil, S3Error{Code: "BadDigest", Message: "The Content-MD5 or checksum value that you specified did not match what the server received."}
 		}
 	}
 
@@ -140,22 +130,18 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 	serverCRC32 := base64.StdEncoding.EncodeToString(crc32Hash.Sum(nil))
 	if c := clientChecksum("X-Amz-Checksum-Crc32"); c != "" && c != serverCRC32 {
 		log.Printf("CRC32 mismatch: expected %s, got %s", c, serverCRC32)
-		S3Fail(w, r, "BadDigest", "The Content-MD5 or checksum value that you specified did not match what the server received.")
-		return nil
+		return nil, S3Error{Code: "BadDigest", Message: "The Content-MD5 or checksum value that you specified did not match what the server received."}
 	}
 
 	serverCRC64 := base64.StdEncoding.EncodeToString(crc64Hash.Sum(nil))
 	if c := clientChecksum("X-Amz-Checksum-Crc64nvme"); c != "" && c != serverCRC64 {
 		log.Printf("CRC64NVME mismatch: expected %s, got %s", c, serverCRC64)
-		S3Fail(w, r, "BadDigest", "The Content-MD5 or checksum value that you specified did not match what the server received.")
-		return nil
+		return nil, S3Error{Code: "BadDigest", Message: "The Content-MD5 or checksum value that you specified did not match what the server received."}
 	}
 
 	if err := fw.Close(); err != nil {
-		log.Printf("Error closing file: %v", err)
-		S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return nil
+		return nil, fmt.Errorf("close file: %w", err)
 	}
 
-	return &SavedBody{FileID: fileID, Size: size, ETag: hex.EncodeToString(md5Sum), CRC32: serverCRC32}
+	return &SavedBody{FileID: fileID, Size: size, ETag: hex.EncodeToString(md5Sum), CRC32: serverCRC32}, nil
 }

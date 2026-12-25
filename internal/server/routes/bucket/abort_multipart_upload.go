@@ -25,7 +25,7 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	// 1. Verify the upload exists and belongs to this bucket/key/user
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -42,7 +42,7 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 
 	files, err := h.db.DeleteMultipartUpload(context.WithoutCancel(r.Context()), uploadID)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

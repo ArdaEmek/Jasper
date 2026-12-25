@@ -37,7 +37,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		maxKeys,
 	)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

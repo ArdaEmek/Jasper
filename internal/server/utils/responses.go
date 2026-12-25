@@ -41,6 +41,10 @@ type S3Error struct {
 	RequestId string   `xml:"RequestId"`
 }
 
+func (e S3Error) Error() string {
+	return e.Code + ": " + e.Message
+}
+
 var s3StatusMap = map[string]int{
 	// 404 - Not Found
 	"NoSuchBucket": http.StatusNotFound,
@@ -137,9 +141,15 @@ func S3Fail(w http.ResponseWriter, r *http.Request, code, message string) {
 	})
 }
 
-// S3HandleDBError answers a database error. Unknown errors are logged and answered as InternalError.
-func S3HandleDBError(w http.ResponseWriter, r *http.Request, err error) {
+// S3HandleError answers an error from the database or a helper. Unknown errors are logged and answered as InternalError.
+func S3HandleError(w http.ResponseWriter, r *http.Request, err error) {
+	var s3Error S3Error
+
 	switch {
+	case errors.As(err, &s3Error):
+		S3Fail(w, r, s3Error.Code, s3Error.Message)
+	case errors.Is(err, ErrClientGone):
+		return
 	case errors.Is(err, database.ErrNoSuchUpload):
 		S3Fail(w, r, "NoSuchUpload", "The specified multipart upload does not exist. The upload ID might not be valid, or the multipart upload might have been aborted or completed.")
 	case errors.Is(err, database.ErrNoSuchKey):

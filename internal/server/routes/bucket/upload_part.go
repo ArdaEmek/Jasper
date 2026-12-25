@@ -26,7 +26,7 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -41,15 +41,16 @@ func (h *Handler) uploadPartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	saved := utils.SaveBody(w, r, fs)
-	if saved == nil {
+	saved, err := utils.SaveBody(w, r, fs)
+	if err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
 	oldFileID, err := h.db.SaveMultipartUploadPart(context.WithoutCancel(r.Context()), uploadID, partNumber, saved.ETag, saved.Size, saved.FileID)
 	if err != nil {
 		_ = fs.DeleteFile(saved.FileID)
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

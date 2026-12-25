@@ -37,7 +37,7 @@ How code in Jasper is written.
 | Constructor | `New`, or `New` + type | `NewIdleReader` |
 | Function that returns a bool | `is...` | `isFeatureSupported` |
 | Known error | `Err` + reason | `ErrNoSuchUpload` |
-| S3 response helper | starts with `S3` | `S3Fail`, `S3HandleDBError` |
+| S3 response helper | starts with `S3` | `S3Fail`, `S3HandleError` |
 | XML type | ends with `Request` or `Response` | `ListPartsResponse` |
 | Receiver | one or two letters of the type | `h *Handler`, `fm *fileManager` |
 
@@ -73,14 +73,26 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 ```
 
-- Every error helper needs a `return` after it.
-- Known S3 error: `utils.S3Fail(w, r, code, message)`. A new code also needs its status in `s3StatusMap`.
-- Database error: `utils.S3HandleDBError(w, r, err)`. Add new `Err...` values there.
+- Only handlers and middlewares answer the client. Helpers and database methods return an error, so you can always see in the handler where a request ends:
+
+```go
+saved, err := utils.SaveBody(w, r, fs)
+if err != nil {
+	utils.S3HandleError(w, r, err)
+	return
+}
+```
+
+- The handler finds the problem itself: `utils.S3Fail(w, r, code, message)`.
+- A helper finds the problem: `return nil, S3Error{Code: "BadDigest", Message: "..."}`. Return other errors with their cause, `S3HandleError` logs them and answers `InternalError`.
+- A database method or helper returns an error: `utils.S3HandleError(w, r, err)`. Add new `Err...` values there.
+- Both `S3Fail` and `S3HandleError` need a `return` after them.
+- A new S3 code also needs its status in `s3StatusMap`.
 - Use the message from the [S3 error list](https://docs.aws.amazon.com/AmazonS3/latest/developerguide/ErrorResponses.html), word for word. Write your own only if S3 has none.
 - Success with XML: `utils.S3Response`. Admin routes answer JSON with `utils.SuccessResponse` and `utils.ErrorResponse`.
 - Save request bodies with `utils.SaveBody` and read XML bodies with `utils.ReadXMLBody`; both check the signed hash. Read other bodies through `http.MaxBytesReader` and `utils.NewIdleReader`.

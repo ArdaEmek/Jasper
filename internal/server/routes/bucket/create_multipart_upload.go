@@ -17,13 +17,14 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	obj := utils.ReadObjectData(w, r)
-	if obj == nil {
+	obj, err := utils.ReadObjectData(r)
+	if err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
 	uploadID := ksuid.New().String()
-	err := h.db.CreateMultipartUpload(
+	err = h.db.CreateMultipartUpload(
 		r.Context(),
 		uploadID,
 		bucket.Name,
@@ -38,7 +39,7 @@ func (h *Handler) createMultipartUploadHandler(w http.ResponseWriter, r *http.Re
 		obj.IsPublic,
 	)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

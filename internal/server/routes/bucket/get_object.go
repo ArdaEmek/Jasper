@@ -24,7 +24,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	objectData, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -124,7 +124,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	dbSegs, err := h.db.GetObjectSegments(r.Context(), objectData.ObjectId)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

@@ -38,7 +38,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -78,7 +78,7 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, key)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

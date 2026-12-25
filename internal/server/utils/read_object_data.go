@@ -9,8 +9,7 @@ import (
 )
 
 // ReadObjectData reads the key and headers of an upload and checks them against the limits, before the body is uploaded
-// If it returns nil, the error is already answered
-func ReadObjectData(w http.ResponseWriter, r *http.Request) *database.Object {
+func ReadObjectData(r *http.Request) (*database.Object, error) {
 	obj := &database.Object{
 		ObjectKey:          r.PathValue("key"),
 		ContentType:        cmp.Or(r.Header.Get("Content-Type"), "application/octet-stream"),
@@ -22,25 +21,21 @@ func ReadObjectData(w http.ResponseWriter, r *http.Request) *database.Object {
 	}
 
 	if len(obj.ObjectKey) > 1024 {
-		S3Fail(w, r, "KeyTooLongError", "Your key is too long.")
-		return nil
+		return nil, S3Error{Code: "KeyTooLongError", Message: "Your key is too long."}
 	}
 
 	// Postgres can't store invalid UTF-8 or zero bytes
 	if !utf8.ValidString(obj.ObjectKey) || strings.Contains(obj.ObjectKey, "\x00") {
-		S3Fail(w, r, "InvalidURI", "The specified URI couldn't be parsed.")
-		return nil
+		return nil, S3Error{Code: "InvalidURI", Message: "The specified URI couldn't be parsed."}
 	}
 
 	headers := strings.Join([]string{obj.ContentType, obj.ContentLanguage, obj.ContentDisposition, obj.ContentEncoding, obj.CacheControl}, " ")
 	if len(obj.ContentType) > 255 || len(obj.ContentLanguage) > 50 || len(headers) > 2048 {
-		S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
-		return nil
+		return nil, S3Error{Code: "MetadataTooLarge", Message: "Your metadata headers exceed the maximum allowed metadata size."}
 	}
 
 	if !utf8.ValidString(headers) {
-		S3Fail(w, r, "InvalidArgument", "The specified argument was not valid.")
-		return nil
+		return nil, S3Error{Code: "InvalidArgument", Message: "The specified argument was not valid."}
 	}
 
 	customMetadataSize := 0
@@ -58,8 +53,7 @@ func ReadObjectData(w http.ResponseWriter, r *http.Request) *database.Object {
 	}
 
 	if customMetadataSize > 2048 {
-		S3Fail(w, r, "MetadataTooLarge", "Your metadata headers exceed the maximum allowed metadata size.")
-		return nil
+		return nil, S3Error{Code: "MetadataTooLarge", Message: "Your metadata headers exceed the maximum allowed metadata size."}
 	}
 
 	switch cmp.Or(r.Header.Get("X-Amz-Acl"), r.URL.Query().Get("x-amz-acl")) {
@@ -67,11 +61,10 @@ func ReadObjectData(w http.ResponseWriter, r *http.Request) *database.Object {
 	case "public-read":
 		obj.IsPublic = true
 	default:
-		S3Fail(w, r, "NotImplemented", "A header that you provided implies functionality that is not implemented.")
-		return nil
+		return nil, S3Error{Code: "NotImplemented", Message: "A header that you provided implies functionality that is not implemented."}
 	}
 
-	return obj
+	return obj, nil
 }
 
 // contentEncoding returns the encoding of the file.

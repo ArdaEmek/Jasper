@@ -157,33 +157,9 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
-		// Check auth header
-		authHeader := r.Header.Get("Authorization")
-		querySignature := r.URL.Query().Get("X-Amz-Signature")
-		if authHeader == "" && querySignature == "" {
-			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-			return
-		}
-
-		// Validate token
-		var user *database.User
-		var apiKey *database.ApiKey
-		var authErr *database.AuthError
-
-		if len(authHeader) > 0 {
-			user, apiKey, authErr = h.db.ValidateHeaderAuth(r.Context(), r)
-		} else {
-			user, apiKey, authErr = h.db.ValidatePresignedUrl(r.Context(), r)
-		}
-
-		if authErr != nil {
-			utils.S3Fail(w, r, authErr.Code, authErr.Message)
-			return
-		}
-
-		if user == nil || apiKey == nil {
-			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
+		user, apiKey, err := utils.Authenticate(r, h.db)
+		if err != nil {
+			utils.S3HandleError(w, r, err)
 			return
 		}
 
@@ -196,7 +172,7 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 
 		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 		if err != nil {
-			utils.S3HandleDBError(w, r, err)
+			utils.S3HandleError(w, r, err)
 			return
 		}
 
@@ -221,33 +197,17 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 
 func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
 		var user *database.User
 		var apiKey *database.ApiKey
 
-		authHeader := r.Header.Get("Authorization")
-		querySignature := r.URL.Query().Get("X-Amz-Signature")
-
-		if authHeader == "" && querySignature == "" {
-			if r.URL.Query().Has("X-Amz-Credential") {
-				utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-				return
-			}
-		} else {
-			var authErr *database.AuthError
-			if len(authHeader) > 0 {
-				user, apiKey, authErr = h.db.ValidateHeaderAuth(r.Context(), r)
-			} else {
-				user, apiKey, authErr = h.db.ValidatePresignedUrl(r.Context(), r)
-			}
-
-			if authErr != nil {
-				utils.S3Fail(w, r, authErr.Code, authErr.Message)
-				return
-			}
-
-			if user == nil || apiKey == nil {
-				utils.S3Fail(w, r, "AccessDenied", "Access Denied")
+		// Public files can be read without a login
+		query := r.URL.Query()
+		isAnonymous := r.Header.Get("Authorization") == "" && query.Get("X-Amz-Signature") == "" && !query.Has("X-Amz-Credential")
+		if !isAnonymous {
+			var err error
+			user, apiKey, err = utils.Authenticate(r, h.db)
+			if err != nil {
+				utils.S3HandleError(w, r, err)
 				return
 			}
 		}
@@ -261,7 +221,7 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 		if err != nil {
-			utils.S3HandleDBError(w, r, err)
+			utils.S3HandleError(w, r, err)
 			return
 		}
 

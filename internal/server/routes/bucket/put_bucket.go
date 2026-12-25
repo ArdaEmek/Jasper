@@ -2,37 +2,13 @@ package bucket
 
 import (
 	"net/http"
-	"s3/internal/database"
 	"s3/internal/server/utils"
 )
 
 func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
-
-	// Check auth header
-	authHeader := r.Header.Get("Authorization")
-	querySignature := r.URL.Query().Get("X-Amz-Signature")
-	if authHeader == "" && querySignature == "" {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-		return
-	}
-
-	// Validate token
-	var user *database.User
-	var authErr *database.AuthError
-
-	if len(authHeader) > 0 {
-		user, _, authErr = h.db.ValidateHeaderAuth(r.Context(), r)
-	} else {
-		user, _, authErr = h.db.ValidatePresignedUrl(r.Context(), r)
-	}
-
-	if authErr != nil {
-		utils.S3Fail(w, r, authErr.Code, authErr.Message)
-		return
-	}
-
-	if user == nil {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
+	user, _, err := utils.Authenticate(r, h.db)
+	if err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -44,7 +20,7 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	existingBucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -59,7 +35,7 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 
 	_, err = h.db.CreateBucket(r.Context(), bucketName, user.Id, "us-east-1")
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

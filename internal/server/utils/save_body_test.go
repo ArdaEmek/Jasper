@@ -25,7 +25,9 @@ func TestStorageErrorIsLogged(t *testing.T) {
 	defer log.SetOutput(os.Stderr)
 
 	w := httptest.NewRecorder()
-	saved := SaveBody(w, httptest.NewRequest(http.MethodPut, "/bkt/k", strings.NewReader("a")), brokenStorage{})
+	r := httptest.NewRequest(http.MethodPut, "/bkt/k", strings.NewReader("a"))
+	saved, err := SaveBody(w, r, brokenStorage{})
+	S3HandleError(w, r, err)
 	if saved != nil || w.Code != http.StatusInternalServerError || !strings.Contains(logs.String(), "disk is read-only") {
 		t.Errorf("want 500 and the reason in the log, got %d %q", w.Code, logs.String())
 	}

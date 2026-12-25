@@ -31,7 +31,7 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -43,7 +43,7 @@ func (h *Handler) listPartsHandler(w http.ResponseWriter, r *http.Request) {
 	// Fetch maxParts + 1 to determine if truncated
 	dbParts, err := h.db.ListMultipartUploadParts(r.Context(), uploadID, partNumberMarker, maxParts+1)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

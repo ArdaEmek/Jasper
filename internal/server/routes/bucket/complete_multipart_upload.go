@@ -25,7 +25,8 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	// Parse XML Payload
 	var completeReq utils.CompleteMultipartUploadRequest
-	if !utils.ReadXMLBody(w, r, &completeReq) {
+	if err := utils.ReadXMLBody(w, r, &completeReq); err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -42,7 +43,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -54,7 +55,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	// Fetch all parts
 	dbParts, err := h.db.ListMultipartUploadParts(r.Context(), uploadID, 0, 10000)
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -152,7 +153,7 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 
 	// on any error the upload and its part files stay, so the client can retry
 	if err != nil {
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

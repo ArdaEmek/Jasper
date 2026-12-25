@@ -33,7 +33,8 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var deleteReq utils.DeleteObjectsRequest
-	if !utils.ReadXMLBody(w, r, &deleteReq) {
+	if err := utils.ReadXMLBody(w, r, &deleteReq); err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 

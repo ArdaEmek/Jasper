@@ -12,8 +12,9 @@ import (
 func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
 
-	obj := utils.ReadObjectData(w, r)
-	if obj == nil {
+	obj, err := utils.ReadObjectData(r)
+	if err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -29,8 +30,9 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	saved := utils.SaveBody(w, r, fs)
-	if saved == nil {
+	saved, err := utils.SaveBody(w, r, fs)
+	if err != nil {
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
@@ -42,7 +44,7 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	oldFiles, err := h.db.ReplaceObject(context.WithoutCancel(r.Context()), *obj, []database.ObjectSegment{{FileID: saved.FileID, Size: saved.Size, Start: 0}}, &cond)
 	if err != nil {
 		_ = fs.DeleteFile(saved.FileID)
-		utils.S3HandleDBError(w, r, err)
+		utils.S3HandleError(w, r, err)
 		return
 	}
 
