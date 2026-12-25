@@ -5,7 +5,6 @@ go 1.27.5
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/joho/godotenv v1.5.1
-	github.com/klauspost/crc32 v1.3.0
 	github.com/quic-go/quic-go v0.67.0
 	github.com/segmentio/ksuid v1.0.4
 	github.com/testcontainers/testcontainers-go v0.45.0

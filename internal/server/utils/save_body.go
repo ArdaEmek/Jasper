@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"hash/crc32"
 	"hash/crc64"
 	"io"
 	"log"
@@ -17,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klauspost/crc32"
 	"github.com/segmentio/ksuid"
 )
 
