@@ -15,7 +15,7 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - **Conditional writes** — `If-None-Match: *` and `If-Match` are honored on `PutObject` and `CompleteMultipartUpload`
 - **Timeout protection** — request and streaming timeouts are enforced where supported
 - PostgreSQL-backed metadata storage
-- TLS 1.3 enforced
+- TLS 1.3 enforced when a certificate is set
 - Token-based admin authentication
 - CORS middleware
 - Graceful shutdown support
@@ -46,9 +46,12 @@ cd jasper
 cp env.example .env
 ```
 
-3. Generate TLS certificates (required)
+Set `DB_PASSWORD`, and use the same password in `DATABASE_URL`.
+
+3. Generate TLS certificates (optional, for HTTPS and HTTP/3)
 
 ```bash
+mkdir -p certs
 openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.pem -days 365 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
 ```
 
@@ -57,12 +60,19 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.
 > openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.pem -days 365 -subj "//CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
 > ```
 
+Then set both paths in `.env`:
+
+```
+CERTIFICATE_PUBLIC_KEY=./certs/cert.pem
+CERTIFICATE_PRIVATE_KEY=./certs/key.pem
+```
+
 > **Note:** For production, use a certificate from a trusted CA (e.g., Let's Encrypt). For local development, you can trust the self-signed cert by adding it to your OS certificate store.
 
-4. Start the database (optional — if using a local PostgreSQL instance)
+4. Start the database (skip this if you already have a PostgreSQL server)
 
 ```bash
-make docker-run
+docker compose up -d --wait db
 ```
 
 5. Apply database migrations
@@ -77,7 +87,7 @@ make migrate
 make run
 ```
 
-The server will start on `https://localhost:8080` (both TCP for HTTP/1.1+HTTP/2 and UDP for HTTP/3).
+With a certificate, the server starts on `https://localhost:8080` (both TCP for HTTP/1.1+HTTP/2 and UDP for HTTP/3). Without one, it starts on `http://localhost:8080` (HTTP/1.1 only), so use `http://` in the examples below.
 
 ### Pull the published Docker image
 
@@ -130,12 +140,12 @@ docker run -d \
   ghcr.io/ardaemek/jasper:latest
 ```
 
-`DATABASE_URL` must be available to the migration task. The server container also
-requires `CERTIFICATE_PUBLIC_KEY` and `CERTIFICATE_PRIVATE_KEY`; when using the
-example certificate mount, set them to `/app/certs/cert.pem` and
+`DATABASE_URL` must be available to the migration task. For HTTPS and HTTP/3, the
+server container also needs `CERTIFICATE_PUBLIC_KEY` and `CERTIFICATE_PRIVATE_KEY`;
+when using the example certificate mount, set them to `/app/certs/cert.pem` and
 `/app/certs/key.pem`.
 
-> **Important:** Uploaded files are stored in `STORAGE_DIR`, which defaults to `/app/data`. Keep the `jasper_data` volume, or the files are lost when the container is removed, for example during an update. If `jasper.env` is based on `env.example`, remove its `STORAGE_DIR` line or set it to `/app/data`, so it matches the volume.
+> **Important:** Uploaded files are stored in `STORAGE_DIR`, which defaults to `/app/data`. Keep the `jasper_data` volume, or the files are lost when the container is removed, for example during an update. If `jasper.env` has another `STORAGE_DIR`, mount the volume there. Older versions of `env.example` had `/data`.
 
 The consuming project should run the migration task successfully before rolling out
 the Jasper container; Jasper does not apply migrations automatically during server
@@ -143,8 +153,10 @@ startup.
 
 ### HTTP/3 Protocol Upgrade
 
-HTTP/3 and TLS are enabled by default. Set `HTTP3_ENABLED=false` to run only a
-plain TCP HTTP/1.1 server without loading certificate files.
+HTTP/3 and TLS are enabled when `HTTP3_ENABLED=true` and the certificate paths are set. Without them, or with
+`HTTP3_ENABLED=false`, Jasper runs only a plain HTTP/1.1 server and traffic is not
+encrypted. Only do this on your own machine or behind a proxy that handles HTTPS.
+If a path is set but the file can't be read, the server doesn't start.
 
 Browsers discover HTTP/3 automatically:
 
@@ -156,21 +168,23 @@ Browsers discover HTTP/3 automatically:
 
 ## Environment Variables
 
-| Variable                 | Description                          | Default            |
+There are no default values. If a required variable is missing, the server stops and names it. `env.example` has an example for each. The Docker image already sets `PORT`, `HTTP3_ENABLED` and `STORAGE_DIR`.
+
+| Variable                 | Description                          | Required           |
 |--------------------------|--------------------------------------|--------------------|
-| `PORT`                   | Port the server listens on (TCP + UDP) | `8080`           |
-| `HTTP3_ENABLED`          | Enable the HTTP/3 (QUIC) server and `Alt-Svc` advertisement | `true` |
-| `STORAGE_DIR`            | Local directory for object storage   | `./data`           |
-| `CERTIFICATE_PUBLIC_KEY` | Path to TLS certificate (PEM)        | `./certs/cert.pem` |
-| `CERTIFICATE_PRIVATE_KEY`| Path to TLS private key (PEM)        | `./certs/key.pem`  |
-| `DB_HOST`                | PostgreSQL host                      | `localhost`        |
-| `DB_PORT`                | PostgreSQL port                      | `5432`             |
-| `DB_DATABASE`            | Database name                        | `jasper`           |
-| `DB_USERNAME`            | Database user                        | —                  |
-| `DB_PASSWORD`            | Database password                    | —                  |
-| `DB_SCHEMA`              | Database schema                      | `public`           |
-| `ADMIN_ENDPOINT_ENABLED` | Enable admin endpoints               | `false`            |
-| `ADMIN_ENDPOINT_KEY`     | Admin endpoint authentication token  | —                  |
+| `PORT`                   | Port the server listens on (TCP + UDP) | Yes              |
+| `HTTP3_ENABLED`          | `true` or `false`: TLS, the HTTP/3 (QUIC) server and `Alt-Svc` advertisement (needs a certificate) | Yes |
+| `STORAGE_DIR`            | Local directory for object storage   | Yes                |
+| `CERTIFICATE_PUBLIC_KEY` | Path to TLS certificate (PEM)        | No, empty for plain HTTP |
+| `CERTIFICATE_PRIVATE_KEY`| Path to TLS private key (PEM)        | No, empty for plain HTTP |
+| `DB_HOST`                | PostgreSQL host                      | Yes                |
+| `DB_PORT`                | PostgreSQL port                      | Yes                |
+| `DB_DATABASE`            | Database name                        | Yes                |
+| `DB_USERNAME`            | Database user                        | Yes                |
+| `DB_PASSWORD`            | Database password                    | Yes                |
+| `DB_SCHEMA`              | Database schema                      | Yes                |
+| `ADMIN_ENDPOINT_ENABLED` | `true` or `false`: admin endpoints   | Yes                |
+| `ADMIN_ENDPOINT_KEY`     | Admin endpoint authentication token  | If the admin endpoints are enabled |
 
 ## API Endpoints
 
@@ -359,12 +373,12 @@ Run the application
 make run
 ```
 
-Create DB container
+Start Jasper and the database in Docker
 ```bash
 make docker-run
 ```
 
-Shutdown DB container
+Stop Jasper and the database
 ```bash
 make docker-down
 ```
