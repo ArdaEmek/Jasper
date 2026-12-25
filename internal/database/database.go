@@ -16,6 +16,8 @@ import (
 type Service interface {
 	// Close safely terminates the database pool and cleans up active connections.
 	Close()
+	// Ping returns an error if the database can't be reached.
+	Ping(ctx context.Context) error
 
 	// CreateUser inserts a new user into the database.
 	// Returns the created User.
@@ -30,7 +32,7 @@ type Service interface {
 	// GetBucketByName gets the Bucket by its name.
 	GetBucketByName(ctx context.Context, name string) (*Bucket, error)
 	// CreateBucket inserts a new Bucket into the database.
-	// Returns the created Bucket.
+	// Returns the created Bucket, or ErrBucketExists if the name is taken.
 	CreateBucket(ctx context.Context, name string, ownerId int, region string) (*Bucket, error)
 	DeleteBucket(ctx context.Context, name string, ownerId int, region string) error
 	ListBucketsByOwnerId(ctx context.Context, ownerId int) ([]Bucket, error)
@@ -98,6 +100,10 @@ func New() Service {
 	})
 
 	return dbInstance
+}
+
+func (s *service) Ping(ctx context.Context) error {
+	return s.db.Ping(ctx)
 }
 
 // Close closes the database connection.

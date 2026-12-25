@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"net/http"
@@ -43,6 +44,12 @@ func NewServer() (*http.Server, *http3.Server, error) {
 		http3Enabled: utils.IsHTTP3Enabled,
 
 		db: database.New(),
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := NewServer.db.Ping(ctx); err != nil {
+		return nil, nil, fmt.Errorf("connect to database: %w", err)
 	}
 
 	var tlsConfig *tls.Config
