@@ -13,11 +13,6 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bucketName := r.PathValue("bucket")
-	if len(bucketName) < 3 || len(bucketName) > 63 {
-		utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
-		return
-	}
-
 	existingBucket, err := h.db.GetBucketByName(r.Context(), bucketName)
 	if err != nil {
 		utils.S3HandleError(w, r, err)

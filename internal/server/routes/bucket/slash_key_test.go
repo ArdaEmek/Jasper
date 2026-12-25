@@ -28,6 +28,11 @@ func (db *routeDB) ListBucketsByOwnerId(context.Context, int) ([]database.Bucket
 	return nil, nil
 }
 
+func (db *routeDB) CreateBucket(_ context.Context, name string, _ int, _ string) (*database.Bucket, error) {
+	db.action = "create bucket " + name
+	return &database.Bucket{Name: name}, nil
+}
+
 func (db *routeDB) IsBucketEmpty(context.Context, int, string) (bool, error) {
 	return true, nil
 }

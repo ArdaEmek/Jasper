@@ -1,7 +1,9 @@
 package bucket
 
 import (
+	"errors"
 	"net/http"
+	"s3/internal/database"
 	"s3/internal/server/utils"
 )
 
@@ -13,27 +15,20 @@ func (h *Handler) putBucketHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bucketName := r.PathValue("bucket")
-	if len(bucketName) < 3 || len(bucketName) > 63 {
+	if !utils.IsValidBucketName(bucketName) {
 		utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
 		return
 	}
 
-	existingBucket, err := h.db.GetBucketByName(r.Context(), bucketName)
-	if err != nil {
-		utils.S3HandleError(w, r, err)
-		return
-	}
-
-	if existingBucket != nil {
-		if existingBucket.OwnerId == user.Id {
-			utils.S3Fail(w, r, "BucketAlreadyOwnedByYou", "The bucket that you tried to create already exists, and you own it.")
-		} else {
-			utils.S3Fail(w, r, "BucketAlreadyExists", "The requested bucket name is not available. The bucket namespace is shared by all users of the system. Specify a different name and try again.")
-		}
-		return
-	}
-
 	_, err = h.db.CreateBucket(r.Context(), bucketName, user.Id, "us-east-1")
+	if errors.Is(err, database.ErrBucketExists) {
+		existingBucket, _ := h.db.GetBucketByName(r.Context(), bucketName) // Only needed for a more exact message
+		if existingBucket != nil && existingBucket.OwnerId == user.Id {
+			utils.S3Fail(w, r, "BucketAlreadyOwnedByYou", "The bucket that you tried to create already exists, and you own it.")
+			return
+		}
+	}
+
 	if err != nil {
 		utils.S3HandleError(w, r, err)
 		return

@@ -164,13 +164,7 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		// Get Bucket
-		bucketName := r.PathValue("bucket")
-		if len(bucketName) < 3 || len(bucketName) > 63 {
-			utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
-			return
-		}
-
-		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
+		bucket, err := h.db.GetBucketByName(r.Context(), r.PathValue("bucket"))
 		if err != nil {
 			utils.S3HandleError(w, r, err)
 			return
@@ -213,13 +207,7 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		// Get Bucket
-		bucketName := r.PathValue("bucket")
-		if len(bucketName) < 3 || len(bucketName) > 63 {
-			utils.S3Fail(w, r, "InvalidBucketName", "The specified bucket is not valid.")
-			return
-		}
-
-		bucket, err := h.db.GetBucketByName(r.Context(), bucketName)
+		bucket, err := h.db.GetBucketByName(r.Context(), r.PathValue("bucket"))
 		if err != nil {
 			utils.S3HandleError(w, r, err)
 			return

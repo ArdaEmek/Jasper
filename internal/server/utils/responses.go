@@ -156,6 +156,8 @@ func S3HandleError(w http.ResponseWriter, r *http.Request, err error) {
 		S3Fail(w, r, "NoSuchKey", "The specified key does not exist.")
 	case errors.Is(err, database.ErrPreconditionFailed):
 		S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
+	case errors.Is(err, database.ErrBucketExists):
+		S3Fail(w, r, "BucketAlreadyExists", "The requested bucket name is not available. The bucket namespace is shared by all users of the system. Specify a different name and try again.")
 	case errors.Is(err, database.ErrBucketNotEmpty):
 		S3Fail(w, r, "BucketNotEmpty", "The bucket that you tried to delete is not empty.")
 	case errors.Is(err, database.ErrPartsChanged):

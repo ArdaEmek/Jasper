@@ -17,12 +17,15 @@ type Bucket struct {
 	CreatedAt time.Time
 }
 
+var ErrBucketExists = errors.New("bucket already exists")
+
 func (s *service) CreateBucket(ctx context.Context, name string, ownerId int, region string) (*Bucket, error) {
 	var bucket Bucket
 
 	query := `
        INSERT INTO buckets (name, owner_id, region)
        VALUES ($1, $2, $3)
+       ON CONFLICT (name) DO NOTHING
        RETURNING id, name, owner_id, region, created_at
     `
 
@@ -33,6 +36,10 @@ func (s *service) CreateBucket(ctx context.Context, name string, ownerId int, re
 		&bucket.Region,
 		&bucket.CreatedAt,
 	)
+
+	if errors.Is(err, pgx.ErrNoRows) { // The name is taken, so nothing was inserted
+		return nil, ErrBucketExists
+	}
 
 	if err != nil {
 		return nil, err
