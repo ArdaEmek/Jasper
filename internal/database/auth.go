@@ -175,6 +175,7 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	return computedSignature == providedSignature
 }
 
+// buildCanonicalHeaders keeps the order of signedHeaders, because the client already sorted the names
 func buildCanonicalHeaders(r *http.Request, signedHeaders string) string {
 	headers := strings.Split(signedHeaders, ";")
 
@@ -194,7 +195,6 @@ func buildCanonicalHeaders(r *http.Request, signedHeaders string) string {
 		headerLine := fmt.Sprintf("%s:%s", lowerHeaderName, strings.Join(strings.Fields(headerValue), " "))
 		headerLines = append(headerLines, headerLine)
 	}
-	slices.Sort(headerLines)
 
 	return strings.Join(headerLines, "\n") + "\n"
 }

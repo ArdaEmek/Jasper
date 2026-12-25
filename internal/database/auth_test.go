@@ -84,6 +84,18 @@ func TestCanonicalHeaderSpaces(t *testing.T) {
 	}
 }
 
+// The lines used to be sorted with their values. "2" and "-" come before ":", so these uploads got SignatureDoesNotMatch.
+func TestCanonicalHeaderOrder(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPut, "/bkt/k", nil)
+	r.Header.Set("X-Amz-Meta-Photo", "a")
+	r.Header.Set("X-Amz-Meta-Photo-Big", "b")
+	r.Header.Set("X-Amz-Meta-Photo2", "c")
+	want := "x-amz-meta-photo:a\nx-amz-meta-photo-big:b\nx-amz-meta-photo2:c\n"
+	if got := buildCanonicalHeaders(r, "x-amz-meta-photo;x-amz-meta-photo-big;x-amz-meta-photo2"); got != want {
+		t.Errorf("want %q, got %q", want, got)
+	}
+}
+
 // A name in PermissionLevels that validatePermissions doesn't know would create useless keys.
 func TestPermissionLevels(t *testing.T) {
 	s := &service{}
