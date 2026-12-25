@@ -283,7 +283,7 @@ How public access behaves:
 | GetBucketLocation | ✅ | Always `us-east-1`                         |
 | **Object Operations** | |                                            |
 | PutObject | ✅ | Supported (`private` and `public-read` ACLs, conditional writes) |
-| GetObject | ✅ | Supported (anonymous for public objects)   |
+| GetObject | ✅ | Supported (anonymous for public objects, `response-*` options for signed requests) |
 | HeadObject | ✅ | Supported (anonymous for public objects)   |
 | DeleteObject | ✅ | Supported (Multiple objects supported)     |
 | CopyObject | ❌ | Not yet implemented                        |

@@ -74,6 +74,21 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
 
+	// Custom query headers coming from signed requests
+	for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-Type", "Expires"} {
+		value := r.URL.Query().Get("response-" + strings.ToLower(name))
+		if value == "" {
+			continue
+		}
+
+		if apiKey == nil {
+			utils.S3Fail(w, r, "InvalidRequest", "Request specific response headers cannot be used for anonymous GET requests.")
+			return
+		}
+
+		w.Header().Set(name, value)
+	}
+
 	w.Header().Set("x-amz-checksum-algorithm", "MD5")
 	w.Header().Set("Accept-Ranges", "bytes")
 

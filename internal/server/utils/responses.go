@@ -70,6 +70,7 @@ var s3StatusMap = map[string]int{
 	"KeyTooLongError":           http.StatusBadRequest,
 	"InvalidPartOrder":          http.StatusBadRequest,
 	"InvalidPart":               http.StatusBadRequest,
+	"InvalidRequest":            http.StatusBadRequest,
 
 	// 409 - Conflict
 	"BucketNotEmpty":          http.StatusConflict,
@@ -123,6 +124,7 @@ func S3Response(w http.ResponseWriter, data any) {
 
 func S3Fail(w http.ResponseWriter, r *http.Request, code, message string) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Del("Content-Encoding")
 	reqID, _ := r.Context().Value("requestID").(string)
 	S3Response(w, S3Error{
 		Code:      code,
