@@ -294,8 +294,8 @@ How public access behaves:
 | ListParts | ✅ | Supported                                  |
 | AbortMultipartUpload | ✅ | Supported                                  |
 | **Object Listing** | |                                            |
-| ListObjects | ✅ | Supported (`delimiter` is not supported yet) |
-| ListObjectsV2 | ✅ | Supported (`delimiter` is not supported yet) |
+| ListObjects | ✅ | Supported (folders with `delimiter`) |
+| ListObjectsV2 | ✅ | Supported (folders with `delimiter`) |
 | **ACL & Permissions** | |                                            |
 | PutObjectAcl | ❌ | Not yet implemented                        |
 | GetObjectAcl | ❌ | Not yet implemented                        |

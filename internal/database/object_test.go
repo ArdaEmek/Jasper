@@ -105,7 +105,7 @@ func TestListObjectsPrefix(t *testing.T) {
 		{"", 0, nil}, // used to panic
 	}
 	for _, c := range cases {
-		res, err := s.ListObjectsV2(context.Background(), bucketID, c.prefix, "", "", c.maxKeys)
+		res, err := s.ListObjectsV2(context.Background(), bucketID, c.prefix, "", "", "", c.maxKeys)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,6 +115,64 @@ func TestListObjectsPrefix(t *testing.T) {
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("prefix %q, max %d: want %q, got %q", c.prefix, c.maxKeys, c.want, got)
+		}
+	}
+}
+
+// The delimiter used to be ignored, so clients saw every file in one long list instead of folders.
+func TestListObjectsDelimiter(t *testing.T) {
+	s, bucketID := newTestDB(t)
+	keys := []string{
+		"a.txt", "photos/", "photos/2006/1", "photos/2006/2", "photos/2006/3", "photos/2006/4", "photos/2006/5", "photos/cat.jpg",
+		"videos/1", "videos/" + lastChar + "1", "videos/" + lastChar + "2", "z.txt", // Names after lastChar are still in the folder
+	}
+	for i, key := range keys {
+		if err := putObject(s, bucketID, key, fmt.Sprintf("id%d", i), WriteCondition{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cases := []struct {
+		prefix, delimiter, startAfter string
+		maxKeys                       int
+		want                          string // Pages split by |, folders in brackets after the files
+	}{
+		{"", "/", "", 100, "a.txt z.txt [photos/] [videos/]"},
+		{"", "/", "", 1, "a.txt | [photos/] | [videos/] | z.txt"},
+		{"", "/", "", 2, "a.txt [photos/] | z.txt [videos/]"},
+		{"", "/", "", 4, "a.txt z.txt [photos/] [videos/]"},
+		{"photos/", "/", "", 100, "photos/ photos/cat.jpg [photos/2006/]"},
+		{"photos/", "/", "", 1, "photos/ | [photos/2006/] | photos/cat.jpg"},
+		{"photos", "/", "", 100, "[photos/]"},
+		{"photos/", "20", "", 100, "photos/ photos/cat.jpg [photos/20]"},
+		{"photos/2006/", "", "", 2, "photos/2006/1 photos/2006/2 | photos/2006/3 photos/2006/4 | photos/2006/5"},
+		{"", "/", "photos/2006/3", 100, "z.txt [videos/]"},
+	}
+	for _, c := range cases {
+		var pages []string
+		token := ""
+		for range len(keys) {
+			res, err := s.ListObjectsV2(context.Background(), bucketID, c.prefix, c.delimiter, token, c.startAfter, c.maxKeys)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var page []string
+			for _, o := range res.Objects {
+				page = append(page, o.ObjectKey)
+			}
+			for _, folder := range res.CommonPrefixes {
+				page = append(page, "["+folder+"]")
+			}
+			pages = append(pages, strings.Join(page, " "))
+
+			token = res.NextContinuationToken
+			if !res.IsTruncated {
+				break
+			}
+		}
+		if got := strings.Join(pages, " | "); got != c.want {
+			t.Errorf("prefix %q, delimiter %q, after %q, max %d: want %s, got %s", c.prefix, c.delimiter, c.startAfter, c.maxKeys, c.want, got)
 		}
 	}
 }

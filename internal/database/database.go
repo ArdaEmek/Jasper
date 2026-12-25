@@ -38,7 +38,7 @@ type Service interface {
 
 	GetObjectByKey(ctx context.Context, bucketId int, objectKey string) (*Object, error)
 	GetObject(ctx context.Context, objectId string) (*Object, error)
-	ListObjectsV2(ctx context.Context, bucketId int, prefix string, continuationToken string, startAfter string, maxKeys int) (*ListObjectsV2Result, error)
+	ListObjectsV2(ctx context.Context, bucketId int, prefix, delimiter, continuationToken, startAfter string, maxKeys int) (*ListObjectsV2Result, error)
 	DeleteObject(ctx context.Context, bucketId int, objectKey string) ([]string, error)
 
 	GetObjectSegments(ctx context.Context, objectID string) ([]ObjectSegment, error)

@@ -31,6 +31,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		bucket.Id,
 		prefix,
+		delimiter,
 		continuationToken,
 		cmp.Or(startAfter, query.Get("marker")), // marker is the ListObjects v1 name for start-after
 		maxKeys,
@@ -65,6 +66,12 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// ListObjects v1 continues with NextMarker instead of a token
+	nextMarker := ""
+	if query.Get("list-type") != "2" {
+		nextMarker = res.NextContinuationToken
+	}
+
 	utils.S3Response(w, utils.ListBucketResultV2Response{
 		Name:                  bucket.Name,
 		Prefix:                prefix,
@@ -74,6 +81,7 @@ func (h *Handler) listObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		IsTruncated:           res.IsTruncated,
 		ContinuationToken:     continuationToken,
 		NextContinuationToken: res.NextContinuationToken,
+		NextMarker:            nextMarker,
 		StartAfter:            startAfter,
 		Contents:              contents,
 		CommonPrefixes:        commonPrefixes,

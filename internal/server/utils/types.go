@@ -54,6 +54,7 @@ type ListBucketResultV2Response struct {
 	IsTruncated           bool                   `xml:"IsTruncated"`
 	ContinuationToken     string                 `xml:"ContinuationToken,omitempty"`
 	NextContinuationToken string                 `xml:"NextContinuationToken,omitempty"`
+	NextMarker            string                 `xml:"NextMarker,omitempty"`
 	StartAfter            string                 `xml:"StartAfter,omitempty"`
 	Contents              []ObjectItemResponse   `xml:"Contents"`
 	CommonPrefixes        []CommonPrefixResponse `xml:"CommonPrefixes,omitempty"`
