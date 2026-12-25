@@ -18,6 +18,9 @@ func TestUnsupportedOperations(t *testing.T) {
 		{http.MethodPut, "/bkt/k?tagging", "k", "", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k", "k", "/bkt/other", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k?partNumber=1&uploadId=u", "k", "/bkt/other", http.StatusNotImplemented},
+		// The JavaScript SDK puts the copy source in the link, this used to replace the object with an empty one.
+		{http.MethodPut, "/bkt/k?x-amz-copy-source=%2Fbkt%2Fother", "k", "", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k?partNumber=1&uploadId=u&x-amz-copy-source=%2Fbkt%2Fother", "k", "", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt?versioning", "", "", http.StatusNotImplemented},
 		{http.MethodDelete, "/bkt/k?tagging", "k", "", http.StatusNotImplemented},
 		{http.MethodDelete, "/bkt?policy", "", "", http.StatusNotImplemented},

@@ -12,7 +12,7 @@ var unsupportedSubresources = []string{
 	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
 	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
 	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "replication",
-	"requestPayment", "retention", "tagging", "uploads", "versioning", "versions", "website",
+	"requestPayment", "retention", "tagging", "uploads", "versioning", "versions", "website", "x-amz-copy-source",
 }
 
 type Handler struct {
