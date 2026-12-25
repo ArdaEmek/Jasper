@@ -51,9 +51,8 @@ func NewServer() (*http.Server, *http3.Server, error) {
 		}
 
 		tlsConfig = &tls.Config{
-			InsecureSkipVerify: utils.IsDev,
-			MinVersion:         tls.VersionTLS13,
-			Certificates:       []tls.Certificate{tlsCert},
+			MinVersion:   tls.VersionTLS13,
+			Certificates: []tls.Certificate{tlsCert},
 		}
 	}
 

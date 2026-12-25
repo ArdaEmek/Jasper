@@ -158,7 +158,6 @@ Browsers discover HTTP/3 automatically:
 
 | Variable                 | Description                          | Default            |
 |--------------------------|--------------------------------------|--------------------|
-| `APP_ENV`                | Application environment (`dev`, `development`, `local`, `production`) | `dev`    |
 | `PORT`                   | Port the server listens on (TCP + UDP) | `8080`           |
 | `HTTP3_ENABLED`          | Enable the HTTP/3 (QUIC) server and `Alt-Svc` advertisement | `true` |
 | `STORAGE_DIR`            | Local directory for object storage   | `./data`           |
