@@ -46,6 +46,9 @@ func TestUnsupportedOperations(t *testing.T) {
 		{http.MethodPut, "/bkt/k", "k", "X-Amz-Write-Offset-Bytes", http.StatusNotImplemented},
 		{http.MethodDelete, "/bkt/k", "k", "X-Amz-If-Match-Last-Modified-Time", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt", "", "X-Amz-Bucket-Object-Lock-Enabled", http.StatusNotImplemented},
+		// These only remove a setting, but used to delete the whole bucket if it was empty.
+		{http.MethodDelete, "/bkt?metadataTable", "", "", http.StatusNotImplemented},
+		{http.MethodDelete, "/bkt?metadataConfiguration", "", "", http.StatusNotImplemented},
 		// Supported: gets past the guard, then fails auth because the request is unsigned.
 		{http.MethodPut, "/bkt/k?x-amz-acl=public-read", "k", "", http.StatusForbidden},
 		{http.MethodPut, "/bkt/k", "k", "X-Amz-Meta-Color", http.StatusForbidden},
