@@ -49,7 +49,7 @@ func (db *routeDB) ListObjectsV2(context.Context, int, string, string, string, s
 
 func (db *routeDB) GetObjectByKey(_ context.Context, _ int, key string) (*database.Object, error) {
 	db.action = "read " + key
-	return &database.Object{ObjectKey: key}, nil
+	return &database.Object{ObjectId: key, ObjectKey: key}, nil
 }
 
 func (db *routeDB) ReplaceObject(_ context.Context, o database.Object, _ []database.ObjectSegment, _ *database.WriteCondition) ([]string, error) {
@@ -57,8 +57,8 @@ func (db *routeDB) ReplaceObject(_ context.Context, o database.Object, _ []datab
 	return nil, nil
 }
 
-func (db *routeDB) DeleteObject(_ context.Context, _ int, key string) ([]string, error) {
-	db.action = "delete " + key
+func (db *routeDB) DeleteObject(_ context.Context, objectID string) ([]string, error) {
+	db.action = "delete " + objectID
 	return nil, nil
 }
 

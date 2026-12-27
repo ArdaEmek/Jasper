@@ -2,12 +2,14 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"sync"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/joho/godotenv/autoload"
 )
@@ -41,7 +43,7 @@ type Service interface {
 	GetObjectByKey(ctx context.Context, bucketId int, objectKey string) (*Object, error)
 	GetObject(ctx context.Context, objectId string) (*Object, error)
 	ListObjectsV2(ctx context.Context, bucketId int, prefix, delimiter, continuationToken, startAfter string, maxKeys int) (*ListObjectsV2Result, error)
-	DeleteObject(ctx context.Context, bucketId int, objectKey string) ([]string, error)
+	DeleteObject(ctx context.Context, objectID string) ([]string, error)
 
 	GetObjectSegments(ctx context.Context, objectID string) ([]ObjectSegment, error)
 	ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment, cond *WriteCondition) ([]string, error)
@@ -113,4 +115,10 @@ func (s *service) Ping(ctx context.Context) error {
 func (s *service) Close() {
 	log.Printf("Disconnected from database: %s", database)
 	s.db.Close()
+}
+
+// IsInvalidText is true if the text contains broken UTF-8 or a zero byte
+func IsInvalidText(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "22021" || pgErr.Code == "22P05") // 22P05 is the same for JSON
 }

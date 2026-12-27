@@ -208,11 +208,36 @@ func TestDeleteBucketDuringUpload(t *testing.T) {
 		t.Errorf("object is gone: %v, %v", obj, err)
 	}
 
-	if _, err := s.DeleteObject(ctx, bucketID, "k"); err != nil {
+	if _, err := s.DeleteObject(ctx, "id"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteBucket(ctx, "bkt", 1, "us-east-1"); err != nil {
 		t.Errorf("empty bucket: %v", err)
+	}
+}
+
+// Deleting by key used to delete a new upload that replaced the checked object just before.
+func TestDeleteReplacedObject(t *testing.T) {
+	s, bucketID := newTestDB(t)
+	ctx := context.Background()
+	for _, id := range []string{"old", "new"} {
+		if err := putObject(s, bucketID, "k", id, WriteCondition{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if files, err := s.DeleteObject(ctx, "old"); err != nil || len(files) != 0 {
+		t.Errorf("replaced object: want no files, got %v, %v", files, err)
+	}
+	if obj, err := s.GetObjectByKey(ctx, bucketID, "k"); err != nil || obj == nil || obj.ObjectId != "new" {
+		t.Fatalf("want the new object to stay, got %v, %v", obj, err)
+	}
+
+	if files, err := s.DeleteObject(ctx, "new"); err != nil || !slices.Equal(files, []string{"new"}) {
+		t.Errorf("want file new, got %v, %v", files, err)
+	}
+	if obj, err := s.GetObjectByKey(ctx, bucketID, "k"); err != nil || obj != nil {
+		t.Errorf("want no object, got %v, %v", obj, err)
 	}
 }
 

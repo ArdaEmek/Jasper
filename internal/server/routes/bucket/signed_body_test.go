@@ -36,7 +36,7 @@ func (db *signedBodyDB) GetObjectByKey(context.Context, int, string) (*database.
 	return &database.Object{}, nil
 }
 
-func (db *signedBodyDB) DeleteObject(context.Context, int, string) ([]string, error) {
+func (db *signedBodyDB) DeleteObject(context.Context, string) ([]string, error) {
 	db.changed = true
 	return nil, nil
 }

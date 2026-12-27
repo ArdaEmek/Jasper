@@ -43,6 +43,11 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(deleteReq.Objects) > 1000 {
+		utils.S3Fail(w, r, "MalformedXML", "The XML that you provided was not well formed or did not validate against our published schema.")
+		return
+	}
+
 	fs := filesystem.GetInstance()
 	if fs == nil {
 		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
@@ -115,7 +120,7 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, obj.Key)
+		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), existingObj.ObjectId)
 		if err != nil {
 			log.Printf("Database error deleting object metadata: %v", err)
 			errors = append(errors, utils.DeleteError{

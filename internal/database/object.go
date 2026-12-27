@@ -215,16 +215,16 @@ func (s *service) ListObjectsV2(ctx context.Context, bucketId int, prefix, delim
 	return res, nil
 }
 
-func (s *service) DeleteObject(ctx context.Context, bucketId int, objectKey string) ([]string, error) {
+// DeleteObject deletes by ID, because the key could've been replaced already
+func (s *service) DeleteObject(ctx context.Context, objectID string) ([]string, error) {
 	rows, err := s.db.Query(ctx, `
 		WITH files AS (
-			SELECT s.file_id
-			FROM objects o JOIN object_segments s ON s.object_id = o.object_id
-			WHERE o.bucket_id = $1 AND o.object_key = $2
+			SELECT file_id FROM object_segments WHERE object_id = $1
 		), del AS (
-			DELETE FROM objects WHERE bucket_id = $1 AND object_key = $2
+			DELETE FROM objects WHERE object_id = $1
 		)
-		SELECT file_id FROM files`, bucketId, objectKey)
+		SELECT file_id FROM files`, objectID)
+
 	if err != nil {
 		return nil, err
 	}
