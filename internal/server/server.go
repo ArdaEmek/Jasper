@@ -23,8 +23,7 @@ type Server struct {
 	db   database.Service
 	fm   filesystem.FileManager
 
-	http3Server  *http3.Server
-	http3Enabled bool
+	http3Server *http3.Server
 }
 
 func NewServer() (*http.Server, *http3.Server, error) {
@@ -39,9 +38,8 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	}
 
 	NewServer := &Server{
-		port:         port,
-		fm:           fm,
-		http3Enabled: utils.IsHTTP3Enabled,
+		port: port,
+		fm:   fm,
 
 		db: database.New(),
 	}

@@ -90,7 +90,6 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(name, value)
 	}
 
-	w.Header().Set("x-amz-checksum-algorithm", "MD5")
 	w.Header().Set("Accept-Ranges", "bytes")
 
 	// Set custom metadata headers
