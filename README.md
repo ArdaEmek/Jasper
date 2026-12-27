@@ -11,7 +11,8 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - **Instant multipart completion** — parts are kept as separate files and served as one logical object (no data copying)
 - **Bounded uploads** — `PutObject` and `UploadPart` accept bodies up to 5 GiB
 - **Signed bodies** — the SHA-256 in `x-amz-content-sha256` is compared with the received body; on a mismatch nothing is stored or deleted
-- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 or CRC64NVME checksums) are decoded; chunk signatures are not verified yet
+- **Checksums** — a CRC32, CRC32C, CRC64NVME, SHA-1, SHA-256 or `Content-MD5` sent with an upload is compared with the received body; on a mismatch nothing is stored
+- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing checksums) are decoded; chunk signatures are not verified yet
 - **Conditional writes** — `If-None-Match: *` and `If-Match` are honored on `PutObject` and `CompleteMultipartUpload`
 - **Timeout protection** — request and streaming timeouts are enforced where supported
 - PostgreSQL-backed metadata storage
@@ -304,6 +305,7 @@ Requests with headers Jasper can't act on are refused the same way: `x-amz-serve
 
 - `PutObject` and `UploadPart` reject request bodies larger than **5 GiB** with `EntityTooLarge`.
 - `CompleteMultipartUpload` and multi-object delete requests accept XML bodies up to **2 MiB**.
+- A multi-object delete request can contain up to **1000** keys, as in S3.
 
 ## Public Objects
 
