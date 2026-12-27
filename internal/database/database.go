@@ -89,7 +89,7 @@ var (
 func New() Service {
 	once.Do(func() {
 		log.Println("Initializing database...")
-		connStr := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable&search_path=%s", username, password, host, port, database, schema)
+		connStr := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?search_path=%s", username, password, host, port, database, schema)
 		db, err := pgxpool.New(context.Background(), connStr)
 		if err != nil {
 			log.Fatal(err)
