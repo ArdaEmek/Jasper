@@ -236,6 +236,8 @@ Admin endpoints require the `ADMIN_ENDPOINT_KEY` in the `Authorization` header.
 ### S3-Compatible Endpoints
 S3 endpoints require AWS Signature V4 authentication via `Authorization` header or presigned URLs. The one exception is reading a public object (see [Public Objects](#public-objects)).
 
+The bucket must be in the path (`https://host/my-bucket/photo.jpg`), not in the host name (`https://my-bucket.host/photo.jpg`). Some SDKs use the host name by default. In the JavaScript SDK, set `forcePathStyle: true`.
+
 <details>
 <summary><strong>Bucket Operations</strong></summary>
 

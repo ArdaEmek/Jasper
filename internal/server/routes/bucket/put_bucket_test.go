@@ -59,3 +59,30 @@ func TestBucketNames(t *testing.T) {
 		}
 	}
 }
+
+// An SDK that puts the bucket in the host name got a 200 for its upload, but the file was thrown away.
+func TestCreateBucketBody(t *testing.T) {
+	cases := []struct {
+		body   string
+		status int
+		want   string
+	}{
+		{"", http.StatusOK, "create bucket photo.jpg"},
+		{`<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>eu-west-1</LocationConstraint></CreateBucketConfiguration>`, http.StatusOK, "create bucket photo.jpg"},
+		{"content of a photo", http.StatusBadRequest, ""},
+		{"<html></html>", http.StatusBadRequest, ""},
+	}
+
+	for _, c := range cases {
+		db := &routeDB{}
+		r := httptest.NewRequest(http.MethodPut, "http://my-bucket.localhost/photo.jpg", strings.NewReader(c.body))
+		r.Header.Set("Authorization", "x")
+		r.Header.Set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
+
+		w := httptest.NewRecorder()
+		(&Handler{db: db}).ServeHTTP(w, r)
+		if w.Code != c.status || db.action != c.want {
+			t.Errorf("body %q: want %d %q, got %d %q", c.body, c.status, c.want, w.Code, db.action)
+		}
+	}
+}
