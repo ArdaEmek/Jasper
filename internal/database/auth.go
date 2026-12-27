@@ -172,7 +172,7 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	kSigning := hmacSHA256(kService, "aws4_request")
 
 	computedSignature := hmacHexSHA256(kSigning, stringToSign)
-	return computedSignature == providedSignature
+	return hmac.Equal([]byte(computedSignature), []byte(providedSignature))
 }
 
 // buildCanonicalHeaders keeps the order of signedHeaders, because the client already sorted the names
