@@ -172,7 +172,7 @@ func (s *service) verifySigV4(r *http.Request, providedSignature, secretKey, dat
 	kSigning := hmacSHA256(kService, "aws4_request")
 
 	computedSignature := hmacHexSHA256(kSigning, stringToSign)
-	return computedSignature == providedSignature
+	return hmac.Equal([]byte(computedSignature), []byte(providedSignature))
 }
 
 // buildCanonicalHeaders keeps the order of signedHeaders, because the client already sorted the names
@@ -307,6 +307,10 @@ func (s *service) ValidateHeaderAuth(ctx context.Context, r *http.Request) (*Use
 	ok := s.verifySigV4(r, signature, apiKey.SecretKey, dateStr, signedHeaders, credentialScope)
 	if !ok {
 		return nil, nil, &AuthError{"SignatureDoesNotMatch", "The request signature that the server calculated does not match the signature that you provided. Check your AWS secret access key and signing method."}
+	}
+
+	if !isEveryAmzHeaderSigned(r, signedHeaders) {
+		return nil, nil, &AuthError{"AccessDenied", "There were headers present in the request which were not signed"}
 	}
 
 	// Validate if apikey has sufficient permissions

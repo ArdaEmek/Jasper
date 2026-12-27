@@ -16,7 +16,11 @@ func TestUnsupportedOperations(t *testing.T) {
 		method, url, key, header string
 		want                     int
 	}{
-		{http.MethodPut, "/bkt/k?acl", "k", "", http.StatusNotImplemented},
+		{http.MethodDelete, "/bkt/k?acl", "k", "", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt?acl", "", "", http.StatusNotImplemented},
+		{http.MethodGet, "/bkt?acl", "", "", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k?acl&versionId=old", "k", "", http.StatusNotImplemented},
+		{http.MethodPut, "/bkt/k?acl", "k", "X-Amz-Grant-Read", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k?tagging", "k", "", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k", "k", "X-Amz-Copy-Source", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt/k?partNumber=1&uploadId=u", "k", "X-Amz-Copy-Source", http.StatusNotImplemented},
@@ -46,8 +50,13 @@ func TestUnsupportedOperations(t *testing.T) {
 		{http.MethodPut, "/bkt/k", "k", "X-Amz-Write-Offset-Bytes", http.StatusNotImplemented},
 		{http.MethodDelete, "/bkt/k", "k", "X-Amz-If-Match-Last-Modified-Time", http.StatusNotImplemented},
 		{http.MethodPut, "/bkt", "", "X-Amz-Bucket-Object-Lock-Enabled", http.StatusNotImplemented},
+		// These only remove a setting, but used to delete the whole bucket if it was empty.
+		{http.MethodDelete, "/bkt?metadataTable", "", "", http.StatusNotImplemented},
+		{http.MethodDelete, "/bkt?metadataConfiguration", "", "", http.StatusNotImplemented},
 		// Supported: gets past the guard, then fails auth because the request is unsigned.
 		{http.MethodPut, "/bkt/k?x-amz-acl=public-read", "k", "", http.StatusForbidden},
+		{http.MethodPut, "/bkt/k?acl", "k", "", http.StatusForbidden},
+		{http.MethodGet, "/bkt/k?acl", "k", "", http.StatusForbidden}, // Also for public files, only the owner sees the ACL
 		{http.MethodPut, "/bkt/k", "k", "X-Amz-Meta-Color", http.StatusForbidden},
 		{http.MethodPost, "/bkt/k?uploads", "k", "", http.StatusForbidden},
 		{http.MethodDelete, "/bkt/k", "k", "", http.StatusForbidden},

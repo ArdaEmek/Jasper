@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"os"
 	"s3/internal/database"
@@ -40,8 +41,8 @@ func (h *Handler) withAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// Validate token
-		if token != adminEndpointKey {
+		// Constant time, so the key can't be guessed character by character
+		if subtle.ConstantTimeCompare([]byte(token), []byte(adminEndpointKey)) != 1 {
 			http.Error(w, "Invalid token", http.StatusUnauthorized)
 			return
 		}

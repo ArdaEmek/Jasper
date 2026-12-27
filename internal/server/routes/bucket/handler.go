@@ -1,17 +1,19 @@
 package bucket
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 var unsupportedSubresources = []string{
-	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
-	"inventory", "legal-hold", "lifecycle", "logging", "metrics", "notification",
+	"accelerate", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
+	"inventory", "legal-hold", "lifecycle", "logging", "metadataConfiguration", "metadataTable", "metrics", "notification",
 	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "renameObject", "replication",
 	"requestPayment", "retention", "tagging", "uploads", "versionId", "versioning", "versions", "website",
 }
@@ -89,8 +91,14 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 
 	key := r.PathValue("key")
 
-	// Checks if request is ListObjects or GetBucketLocation
+	// Checks if request is HeadBucket, ListObjects or GetBucketLocation
 	if key == "" {
+		if r.Method == http.MethodHead {
+			// The middleware checks the login and the bucket, there is nothing more to do
+			h.middleware(func(http.ResponseWriter, *http.Request) {})(w, r)
+			return
+		}
+
 		if r.URL.Query().Has("location") {
 			h.middleware(h.getBucketLocationHandler)(w, r)
 			return
@@ -98,6 +106,12 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 
 		h.middleware(h.listObjectsHandler)(w, r)
 
+		return
+	}
+
+	// Checks if request is GetObjectAcl
+	if isObjectAcl(r) {
+		h.middleware(h.getObjectAclHandler)(w, r)
 		return
 	}
 
@@ -121,6 +135,12 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 	// Checks if request is PutBucket
 	if key == "" {
 		h.putBucketHandler(w, r)
+		return
+	}
+
+	// Checks if request is PutObjectAcl
+	if isObjectAcl(r) {
+		h.middleware(h.putObjectAclHandler)(w, r)
 		return
 	}
 
@@ -176,7 +196,7 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if bucket.OwnerId != user.Id {
+		if bucket.OwnerId != user.Id || !isExpectedOwner(r, bucket) {
 			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
@@ -219,6 +239,11 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
+		if !isExpectedOwner(r, bucket) {
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
+			return
+		}
+
 		if user != nil && bucket.OwnerId != user.Id {
 			user, apiKey = nil, nil
 		}
@@ -233,7 +258,17 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func isFeatureSupported(r *http.Request) bool {
-	return !hasUnsupportedHeader(r) && !slices.ContainsFunc(unsupportedSubresources, r.URL.Query().Has)
+	query := r.URL.Query()
+	if query.Has("acl") && !isObjectAcl(r) {
+		return false
+	}
+
+	return !hasUnsupportedHeader(r) && !slices.ContainsFunc(unsupportedSubresources, query.Has)
+}
+
+func isObjectAcl(r *http.Request) bool {
+	isGetOrPut := r.Method == http.MethodGet || r.Method == http.MethodPut
+	return isGetOrPut && r.URL.Query().Has("acl") && r.PathValue("key") != ""
 }
 
 // hasUnsupportedHeader also checks the query, because some SDKs put these headers in presigned links
@@ -248,4 +283,10 @@ func hasUnsupportedHeader(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// isExpectedOwner is false if the client expects the bucket to belong to someone else
+func isExpectedOwner(r *http.Request, bucket *database.Bucket) bool {
+	expected := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
+	return expected == "" || expected == strconv.Itoa(bucket.OwnerId)
 }

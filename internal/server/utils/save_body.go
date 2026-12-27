@@ -2,12 +2,15 @@ package utils
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/md5"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"hash/crc32"
 	"hash/crc64"
 	"io"
@@ -55,17 +58,32 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 
 	md5Hash := md5.New()
 	crc32Hash := crc32.NewIEEE()
-	crc64Hash := crc64.New(crc64NVME)
-	multiWriter := io.MultiWriter(fw, md5Hash, crc32Hash, crc64Hash)
+	multiWriter := io.MultiWriter(fw, md5Hash, crc32Hash)
 	signedHash, isBodySigned := database.PayloadHash(r)
 	sha256Hash := sha256.New()
 	if isBodySigned {
 		multiWriter = io.MultiWriter(multiWriter, sha256Hash)
 	}
 
+	checksums := map[string]hash.Hash{
+		"x-amz-checksum-crc32c":    crc32.New(crc32.MakeTable(crc32.Castagnoli)),
+		"x-amz-checksum-crc64nvme": crc64.New(crc64NVME),
+		"x-amz-checksum-sha1":      sha1.New(),
+		"x-amz-checksum-sha256":    sha256.New(),
+	}
+	query := r.URL.Query()
+	for name, h := range checksums {
+		isInTrailer := strings.Contains(strings.ToLower(r.Header.Get("X-Amz-Trailer")), name)
+		if isInTrailer || r.Header.Get(name) != "" || query.Get(name) != "" {
+			multiWriter = io.MultiWriter(multiWriter, h)
+		}
+	}
+	checksums["x-amz-checksum-crc32"] = crc32Hash
+
 	body := NewIdleReader(w, http.MaxBytesReader(w, r.Body, bodyLimit), 30*time.Second)
 
 	var chunked *ChunkedReader
+	var trailer http.Header
 	var decodedLen int64
 	if streaming {
 		decodedLen, err = strconv.ParseInt(r.Header.Get("X-Amz-Decoded-Content-Length"), 10, 64)
@@ -79,6 +97,7 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 
 		chunked = NewChunkedReader(body)
 		body = chunked
+		trailer = chunked.Trailer
 	}
 
 	size, err := io.Copy(multiWriter, body)
@@ -116,32 +135,18 @@ func SaveBody(w http.ResponseWriter, r *http.Request, fs filesystem.FileManager)
 		}
 	}
 
-	// clients send a checksum as a header, a trailer or a query parameter
-	clientChecksum := func(name string) string {
-		if v := r.Header.Get(name); v != "" {
-			return v
+	for name, h := range checksums {
+		clientSum := cmp.Or(r.Header.Get(name), query.Get(name), trailer.Get(name))
+		serverSum := base64.StdEncoding.EncodeToString(h.Sum(nil))
+		if clientSum != "" && clientSum != serverSum {
+			log.Printf("%s mismatch: expected %s, got %s", name, clientSum, serverSum)
+			return nil, S3Error{Code: "BadDigest", Message: "The Content-MD5 or checksum value that you specified did not match what the server received."}
 		}
-		if chunked != nil {
-			return chunked.Trailer.Get(name)
-		}
-		return r.URL.Query().Get(strings.ToLower(name))
-	}
-
-	serverCRC32 := base64.StdEncoding.EncodeToString(crc32Hash.Sum(nil))
-	if c := clientChecksum("X-Amz-Checksum-Crc32"); c != "" && c != serverCRC32 {
-		log.Printf("CRC32 mismatch: expected %s, got %s", c, serverCRC32)
-		return nil, S3Error{Code: "BadDigest", Message: "The Content-MD5 or checksum value that you specified did not match what the server received."}
-	}
-
-	serverCRC64 := base64.StdEncoding.EncodeToString(crc64Hash.Sum(nil))
-	if c := clientChecksum("X-Amz-Checksum-Crc64nvme"); c != "" && c != serverCRC64 {
-		log.Printf("CRC64NVME mismatch: expected %s, got %s", c, serverCRC64)
-		return nil, S3Error{Code: "BadDigest", Message: "The Content-MD5 or checksum value that you specified did not match what the server received."}
 	}
 
 	if err := fw.Close(); err != nil {
 		return nil, fmt.Errorf("close file: %w", err)
 	}
 
-	return &SavedBody{FileID: fileID, Size: size, ETag: hex.EncodeToString(md5Sum), CRC32: serverCRC32}, nil
+	return &SavedBody{FileID: fileID, Size: size, ETag: hex.EncodeToString(md5Sum), CRC32: base64.StdEncoding.EncodeToString(crc32Hash.Sum(nil))}, nil
 }

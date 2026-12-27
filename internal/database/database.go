@@ -2,12 +2,15 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/joho/godotenv/autoload"
 )
@@ -41,7 +44,8 @@ type Service interface {
 	GetObjectByKey(ctx context.Context, bucketId int, objectKey string) (*Object, error)
 	GetObject(ctx context.Context, objectId string) (*Object, error)
 	ListObjectsV2(ctx context.Context, bucketId int, prefix, delimiter, continuationToken, startAfter string, maxKeys int) (*ListObjectsV2Result, error)
-	DeleteObject(ctx context.Context, bucketId int, objectKey string) ([]string, error)
+	DeleteObject(ctx context.Context, objectID string) ([]string, error)
+	SetObjectAcl(ctx context.Context, bucketID int, objectKey string, isPublic bool) error
 
 	GetObjectSegments(ctx context.Context, objectID string) ([]ObjectSegment, error)
 	ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment, cond *WriteCondition) ([]string, error)
@@ -86,7 +90,7 @@ var (
 func New() Service {
 	once.Do(func() {
 		log.Println("Initializing database...")
-		connStr := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable&search_path=%s", username, password, host, port, database, schema)
+		connStr := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?search_path=%s", username, password, host, port, database, schema)
 		db, err := pgxpool.New(context.Background(), connStr)
 		if err != nil {
 			log.Fatal(err)
@@ -113,4 +117,22 @@ func (s *service) Ping(ctx context.Context) error {
 func (s *service) Close() {
 	log.Printf("Disconnected from database: %s", database)
 	s.db.Close()
+}
+
+// IsInvalidText is true if the text contains broken UTF-8 or a zero byte
+func IsInvalidText(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "22021" || pgErr.Code == "22P05") // 22P05 is the same for JSON
+}
+
+// IsEtagMatching checks an If-Match or If-None-Match header, which can be a list or * for any file
+func IsEtagMatching(header, etag string) bool {
+	for v := range strings.SplitSeq(header, ",") {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "W/")
+		if v == "*" || strings.Trim(v, `"`) == etag {
+			return true
+		}
+	}
+
+	return false
 }

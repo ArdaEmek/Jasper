@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"s3/internal/database"
 	"strings"
 	"testing"
@@ -17,42 +18,66 @@ func (stubDB) SaveMultipartUploadPart(context.Context, string, int, string, int6
 	return nil, nil
 }
 
-func TestUploadCRC64NVME(t *testing.T) {
+// A wrong CRC32C, SHA-1 or SHA-256 used to be ignored, so a damaged file was saved.
+func TestUploadChecksums(t *testing.T) {
 	h := &Handler{db: stubDB{}}
 	handlers := map[string]http.HandlerFunc{"PutObject": h.putObjectHandler, "UploadPart": h.uploadPartHandler}
-	cases := []struct {
-		name, checksum string
-		chunked        bool
-		want           int
-	}{
-		{"trailer ok", "rosUhgp5mIg=", true, http.StatusOK},
-		{"trailer wrong", "AAAAAAAAAAA=", true, http.StatusBadRequest},
-		{"header ok", "rosUhgp5mIg=", false, http.StatusOK},
-		{"header wrong", "AAAAAAAAAAA=", false, http.StatusBadRequest},
+	cases := []struct{ name, checksum string }{ // Checksums of 123456789
+		{"Content-MD5", "JfnnlDI7RTiF9RgfG2JNCw=="},
+		{"x-amz-checksum-crc32", "y/Q5Jg=="},
+		{"x-amz-checksum-crc32c", "4waSgw=="},
+		{"x-amz-checksum-crc64nvme", "rosUhgp5mIg="},
+		{"x-amz-checksum-sha1", "98O8HYCOBHMq32eZZczDTKeuNEE="},
+		{"x-amz-checksum-sha256", "FeKw08M4keuw8e9gnsQZQgwg4yDOlMZfvIwzEkSOsiU="},
 	}
 
-	for name, handler := range handlers {
-		for _, c := range cases {
-			body := "123456789"
-			if c.chunked {
-				body = "9\r\n123456789\r\n0\r\nx-amz-checksum-crc64nvme:" + c.checksum + "\r\n\r\n"
-			}
-			r := httptest.NewRequest(http.MethodPut, "/bkt/k?partNumber=1&uploadId=u", strings.NewReader(body))
-			r.SetPathValue("key", "k")
-			if c.chunked {
-				r.Header.Set("X-Amz-Content-Sha256", "STREAMING-UNSIGNED-PAYLOAD-TRAILER")
-				r.Header.Set("X-Amz-Decoded-Content-Length", "9")
-			} else {
-				r.Header.Set("X-Amz-Checksum-Crc64nvme", c.checksum)
-			}
-			ctx := context.WithValue(r.Context(), "bucket", &database.Bucket{Name: "bkt"})
-			ctx = context.WithValue(ctx, "user", &database.User{Id: 1})
+	upload := func(handler http.HandlerFunc, sentAs, name, checksum string) *httptest.ResponseRecorder {
+		body := "123456789"
+		if sentAs == "trailer" {
+			body = "9\r\n123456789\r\n0\r\n" + name + ":" + checksum + "\r\n\r\n"
+		}
 
-			w := httptest.NewRecorder()
-			handler(w, r.WithContext(ctx))
-			if w.Code != c.want || (c.want != http.StatusOK && !strings.Contains(w.Body.String(), "<Code>BadDigest</Code>")) {
-				t.Errorf("%s, %s: want %d, got %d %s", name, c.name, c.want, w.Code, w.Body)
+		r := httptest.NewRequest(http.MethodPut, "/bkt/k?partNumber=1&uploadId=u", strings.NewReader(body))
+		r.SetPathValue("key", "k")
+		switch sentAs {
+		case "header":
+			r.Header.Set(name, checksum)
+		case "query":
+			r.URL.RawQuery += "&" + name + "=" + url.QueryEscape(checksum)
+		case "trailer":
+			r.Header.Set("X-Amz-Trailer", name)
+			r.Header.Set("X-Amz-Content-Sha256", "STREAMING-UNSIGNED-PAYLOAD-TRAILER")
+			r.Header.Set("X-Amz-Decoded-Content-Length", "9")
+		}
+		ctx := context.WithValue(r.Context(), "bucket", &database.Bucket{Name: "bkt"})
+		ctx = context.WithValue(ctx, "user", &database.User{Id: 1})
+
+		w := httptest.NewRecorder()
+		handler(w, r.WithContext(ctx))
+		return w
+	}
+
+	for handlerName, handler := range handlers {
+		for _, c := range cases {
+			for _, sentAs := range []string{"header", "query", "trailer"} {
+				if c.name == "Content-MD5" && sentAs != "header" {
+					continue // S3 only knows it as a header
+				}
+
+				if w := upload(handler, sentAs, c.name, c.checksum); w.Code != http.StatusOK {
+					t.Errorf("%s, right %s as %s: want 200, got %d %s", handlerName, c.name, sentAs, w.Code, w.Body)
+				}
+
+				w := upload(handler, sentAs, c.name, "AAAA"+c.checksum[4:])
+				if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "<Code>BadDigest</Code>") {
+					t.Errorf("%s, wrong %s as %s: want 400 BadDigest, got %d %s", handlerName, c.name, sentAs, w.Code, w.Body)
+				}
 			}
+		}
+
+		w := upload(handler, "header", "Content-MD5", "not an MD5")
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "<Code>InvalidDigest</Code>") {
+			t.Errorf("%s, broken Content-MD5: want 400 InvalidDigest, got %d %s", handlerName, w.Code, w.Body)
 		}
 	}
 }

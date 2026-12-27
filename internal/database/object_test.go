@@ -208,11 +208,36 @@ func TestDeleteBucketDuringUpload(t *testing.T) {
 		t.Errorf("object is gone: %v, %v", obj, err)
 	}
 
-	if _, err := s.DeleteObject(ctx, bucketID, "k"); err != nil {
+	if _, err := s.DeleteObject(ctx, "id"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteBucket(ctx, "bkt", 1, "us-east-1"); err != nil {
 		t.Errorf("empty bucket: %v", err)
+	}
+}
+
+// Deleting by key used to delete a new upload that replaced the checked object just before.
+func TestDeleteReplacedObject(t *testing.T) {
+	s, bucketID := newTestDB(t)
+	ctx := context.Background()
+	for _, id := range []string{"old", "new"} {
+		if err := putObject(s, bucketID, "k", id, WriteCondition{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if files, err := s.DeleteObject(ctx, "old"); err != nil || len(files) != 0 {
+		t.Errorf("replaced object: want no files, got %v, %v", files, err)
+	}
+	if obj, err := s.GetObjectByKey(ctx, bucketID, "k"); err != nil || obj == nil || obj.ObjectId != "new" {
+		t.Fatalf("want the new object to stay, got %v, %v", obj, err)
+	}
+
+	if files, err := s.DeleteObject(ctx, "new"); err != nil || !slices.Equal(files, []string{"new"}) {
+		t.Errorf("want file new, got %v, %v", files, err)
+	}
+	if obj, err := s.GetObjectByKey(ctx, bucketID, "k"); err != nil || obj != nil {
+		t.Errorf("want no object, got %v, %v", obj, err)
 	}
 }
 
@@ -228,12 +253,40 @@ func TestConditionalWrites(t *testing.T) {
 		{"wrong etag", "k", "v3", WriteCondition{IfMatch: `"v2"`}, ErrPreconditionFailed},
 		{"right etag", "k", "v4", WriteCondition{IfMatch: `"v1"`}, nil},
 		{"missing key", "missing", "v5", WriteCondition{IfMatch: `"v1"`}, ErrNoSuchKey},
+		// * used to be compared like an etag, so an existing file was never replaced
+		{"any etag", "k", "v7", WriteCondition{IfMatch: "*"}, nil},
+		{"any etag, missing key", "missing", "v8", WriteCondition{IfMatch: "*"}, ErrNoSuchKey},
 		{"no condition", "k", "v6", WriteCondition{}, nil},
 	}
 	for _, step := range steps {
 		if err := putObject(s, bucketID, step.key, step.id, step.cond); !errors.Is(err, step.want) {
 			t.Errorf("%s: want %v, got %v", step.name, step.want, err)
 		}
+	}
+}
+
+func TestSetObjectAcl(t *testing.T) {
+	s, bucketID := newTestDB(t)
+	ctx := context.Background()
+	for _, key := range []string{"k", "other"} {
+		if err := putObject(s, bucketID, key, key, WriteCondition{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, isPublic := range []bool{true, false} {
+		if err := s.SetObjectAcl(ctx, bucketID, "k", isPublic); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]bool{"k": isPublic, "other": false} {
+			if obj, err := s.GetObjectByKey(ctx, bucketID, key); err != nil || obj.IsPublic != want {
+				t.Errorf("%s: want public %v, got %v, %v", key, want, obj, err)
+			}
+		}
+	}
+
+	if err := s.SetObjectAcl(ctx, bucketID, "missing", true); !errors.Is(err, ErrNoSuchKey) {
+		t.Errorf("want ErrNoSuchKey, got %v", err)
 	}
 }
 

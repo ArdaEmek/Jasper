@@ -1,15 +1,12 @@
 package bucket
 
 import (
-	"cmp"
 	"context"
 	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
-	"strconv"
-	"strings"
 )
 
 func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
@@ -18,17 +15,6 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 
 	if apiKey.PermissionLevel == "read_only" {
 		utils.S3Fail(w, r, "AccessDenied", "The provided API key has read-only permissions and cannot modify resources.")
-		return
-	}
-
-	expectedOwner := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
-	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-		return
-	}
-
-	if !r.URL.Query().Has("delete") {
-		utils.S3Fail(w, r, "InvalidArgument", "Missing required query parameter: delete")
 		return
 	}
 
@@ -43,11 +29,12 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
+	if len(deleteReq.Objects) > 1000 {
+		utils.S3Fail(w, r, "MalformedXML", "The XML that you provided was not well formed or did not validate against our published schema.")
 		return
 	}
+
+	fs := filesystem.GetInstance()
 
 	var deleted []utils.DeletedObject
 	var errors []utils.DeleteError
@@ -83,18 +70,7 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if existingObj == nil {
-			if !deleteReq.Quiet {
-				deleted = append(deleted, utils.DeletedObject{Key: obj.Key})
-			}
-			continue
-		}
-
-		if obj.ETag != "" {
-			// Trimming quotes from both request and database ETag, it'll be compatible if request doesn't have it.
-			reqETag := strings.Trim(obj.ETag, `"`)
-			dbETag := strings.Trim(existingObj.ETag, `"`)
-
-			if reqETag != dbETag {
+			if obj.ETag != "" || obj.Size != nil {
 				errors = append(errors, utils.DeleteError{
 					Key:     obj.Key,
 					Code:    "PreconditionFailed",
@@ -102,6 +78,20 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 				})
 				continue
 			}
+
+			if !deleteReq.Quiet {
+				deleted = append(deleted, utils.DeletedObject{Key: obj.Key})
+			}
+			continue
+		}
+
+		if obj.ETag != "" && !database.IsEtagMatching(obj.ETag, existingObj.ETag) {
+			errors = append(errors, utils.DeleteError{
+				Key:     obj.Key,
+				Code:    "PreconditionFailed",
+				Message: "At least one of the preconditions that you specified did not hold.",
+			})
+			continue
 		}
 
 		if obj.Size != nil {
@@ -115,7 +105,7 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), bucket.Id, obj.Key)
+		files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), existingObj.ObjectId)
 		if err != nil {
 			log.Printf("Database error deleting object metadata: %v", err)
 			errors = append(errors, utils.DeleteError{

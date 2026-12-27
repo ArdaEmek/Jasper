@@ -16,7 +16,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 		}
 
 		// Advertise HTTP/3 support
-		if s.http3Enabled && s.http3Server != nil && r.ProtoMajor < 3 {
+		if s.http3Server != nil && r.ProtoMajor < 3 {
 			s.http3Server.SetQUICHeaders(w.Header())
 		}
 

@@ -41,6 +41,8 @@ func TestObjectInput(t *testing.T) {
 		{"file name with broken UTF-8", "k", "Content-Disposition", "d\xff", "InvalidArgument"},
 		{"cache rule with broken UTF-8", "k", "Cache-Control", "c\xff", "InvalidArgument"},
 		{"encoding with broken UTF-8", "k", "Content-Encoding", "e\xff", "InvalidArgument"},
+		{"metadata with broken UTF-8", "k", "X-Amz-Meta-Name", "m\xff", "InvalidArgument"}, // Used to be saved with a wrong character
+		{"metadata with UTF-8", "k", "X-Amz-Meta-Name", "café", ""},
 		{"file name with an umlaut", "k", "Content-Disposition", `attachment; filename="ü.txt"`, ""},
 	}
 

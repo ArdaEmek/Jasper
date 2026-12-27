@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
@@ -17,7 +18,6 @@ import (
 
 func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
 	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
-	user, _ := r.Context().Value("user").(*database.User)
 
 	key := r.PathValue("key")
 	query := r.URL.Query()
@@ -41,14 +41,9 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
+	mu, err := utils.GetOwnUpload(r, h.db)
 	if err != nil {
 		utils.S3HandleError(w, r, err)
-		return
-	}
-
-	if mu.BucketName != bucket.Name || mu.ObjectKey != key || mu.UserID != user.Id {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
@@ -96,10 +91,6 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	}
 
 	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
 
 	segs := make([]database.ObjectSegment, 0, len(completeReq.Parts))
 	used := make(map[int]string, len(completeReq.Parts))
@@ -165,9 +156,13 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		log.Printf("Failed to delete unused files: %v", err)
 	}
 
-	locationURL := fmt.Sprintf("http://%s/%s/%s", r.Host, bucket.Name, key)
+	location := url.URL{Scheme: "http", Host: r.Host, Path: "/" + bucket.Name + "/" + key}
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		location.Scheme = "https"
+	}
+
 	utils.S3Response(w, utils.CompleteMultipartUploadResponse{
-		Location: locationURL,
+		Location: location.String(),
 		Bucket:   bucket.Name,
 		Key:      key,
 		ETag:     `"` + finalEtag + `"`,

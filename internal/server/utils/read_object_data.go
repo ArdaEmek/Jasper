@@ -34,10 +34,6 @@ func ReadObjectData(r *http.Request) (*database.Object, error) {
 		return nil, S3Error{Code: "MetadataTooLarge", Message: "Your metadata headers exceed the maximum allowed metadata size."}
 	}
 
-	if !utf8.ValidString(headers) {
-		return nil, S3Error{Code: "InvalidArgument", Message: "The specified argument was not valid."}
-	}
-
 	customMetadataSize := 0
 	const metaPrefix = "x-amz-meta-"
 
@@ -48,8 +44,13 @@ func ReadObjectData(r *http.Request) (*database.Object, error) {
 			if isMetadata && len(val) > 0 {
 				obj.CustomMetadata[k] = val[0]
 				customMetadataSize += len(k) + len(val[0])
+				headers += " " + name + " " + val[0]
 			}
 		}
+	}
+
+	if !utf8.ValidString(headers) {
+		return nil, S3Error{Code: "InvalidArgument", Message: "The specified argument was not valid."}
 	}
 
 	if customMetadataSize > 2048 {
@@ -57,7 +58,7 @@ func ReadObjectData(r *http.Request) (*database.Object, error) {
 	}
 
 	switch cmp.Or(r.Header.Get("X-Amz-Acl"), r.URL.Query().Get("x-amz-acl")) {
-	case "", "private":
+	case "", "private", "bucket-owner-read", "bucket-owner-full-control":
 	case "public-read":
 		obj.IsPublic = true
 	default:

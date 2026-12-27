@@ -135,9 +135,10 @@ func (s *service) GetUserByApiKey(ctx context.Context, accessKey string) (*User,
 	)
 
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || IsInvalidText(err) {
 			return nil, nil, nil
 		}
+
 		return nil, nil, err
 	}
 

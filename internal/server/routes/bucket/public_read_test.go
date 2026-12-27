@@ -61,5 +61,11 @@ func TestPublicReads(t *testing.T) {
 		if w.Code != c.want {
 			t.Errorf("auth %q, %s file: want %d, got %d", c.auth, c.key, c.want, w.Code)
 		}
+
+		// A public HTML file must not run scripts in the browser of a visitor
+		isProtected := w.Header().Get("Content-Security-Policy") == "sandbox" && w.Header().Get("X-Content-Type-Options") == "nosniff"
+		if c.want == http.StatusOK && c.auth != "owner" && !isProtected {
+			t.Errorf("auth %q, %s file: want the sandbox and nosniff headers, got %v", c.auth, c.key, w.Header())
+		}
 	}
 }

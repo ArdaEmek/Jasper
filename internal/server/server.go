@@ -23,8 +23,7 @@ type Server struct {
 	db   database.Service
 	fm   filesystem.FileManager
 
-	http3Server  *http3.Server
-	http3Enabled bool
+	http3Server *http3.Server
 }
 
 func NewServer() (*http.Server, *http3.Server, error) {
@@ -39,9 +38,8 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	}
 
 	NewServer := &Server{
-		port:         port,
-		fm:           fm,
-		http3Enabled: utils.IsHTTP3Enabled,
+		port: port,
+		fm:   fm,
 
 		db: database.New(),
 	}
@@ -53,7 +51,7 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	}
 
 	var tlsConfig *tls.Config
-	if utils.IsHTTP3Enabled {
+	if utils.IsTLSEnabled {
 		cert := os.Getenv("CERTIFICATE_PUBLIC_KEY")
 		key := os.Getenv("CERTIFICATE_PRIVATE_KEY")
 		tlsCert, err := tls.LoadX509KeyPair(cert, key)
@@ -91,8 +89,4 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	go NewServer.cleanUploads()
 
 	return httpServer, http3Server, nil
-}
-
-func IsHTTP3Enabled() bool {
-	return utils.IsHTTP3Enabled
 }

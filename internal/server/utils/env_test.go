@@ -3,13 +3,13 @@ package utils
 import "testing"
 
 // Without a certificate the server used to stop, it must run without TLS instead.
-func TestLoadHTTP3Enabled(t *testing.T) {
+func TestHasCertificate(t *testing.T) {
 	cases := []struct {
-		enabled, cert, key string
-		want               bool
+		http3, cert, key string
+		want             bool
 	}{
 		{"true", "cert.pem", "key.pem", true},
-		{"false", "cert.pem", "key.pem", false},
+		{"false", "cert.pem", "key.pem", true}, // Turning off HTTP/3 used to turn off TLS too
 		{"true", "", "", false},
 		// Half a setup is a mistake, the server must stop with an error and not run without TLS
 		{"true", "cert.pem", "", true},
@@ -17,11 +17,11 @@ func TestLoadHTTP3Enabled(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		t.Setenv("HTTP3_ENABLED", c.enabled)
+		t.Setenv("HTTP3_ENABLED", c.http3)
 		t.Setenv("CERTIFICATE_PUBLIC_KEY", c.cert)
 		t.Setenv("CERTIFICATE_PRIVATE_KEY", c.key)
-		if got := loadHTTP3Enabled(); got != c.want {
-			t.Errorf("HTTP3_ENABLED %q, certificate %q, key %q: want %v, got %v", c.enabled, c.cert, c.key, c.want, got)
+		if got := hasCertificate(); got != c.want {
+			t.Errorf("HTTP3_ENABLED %q, certificate %q, key %q: want %v, got %v", c.http3, c.cert, c.key, c.want, got)
 		}
 	}
 }

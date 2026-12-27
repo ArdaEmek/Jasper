@@ -42,6 +42,8 @@ func TestMetadataAndACL(t *testing.T) {
 		{"", "X-Amz-Acl", "public-read", "", nil, true},
 		{"x-amz-acl=public-read", "X-Amz-Acl", "", "", nil, true},
 		{"x-amz-acl=public-read", "X-Amz-Acl", "private", "", nil, false},
+		{"", "X-Amz-Acl", "bucket-owner-read", "", nil, false},
+		{"", "X-Amz-Acl", "bucket-owner-full-control", "", nil, false}, // Used to be refused, but some AWS scripts always send it
 		{"", "X-Amz-Acl", "public-read-write", "NotImplemented", nil, false},
 		{"", "X-Amz-Meta-Color", "Red", "", map[string]string{"color": "Red"}, false},
 		{"", "X-Amz-Meta-A", strings.Repeat("a", 2047), "", map[string]string{"a": strings.Repeat("a", 2047)}, false},

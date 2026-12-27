@@ -9,14 +9,12 @@ import (
 )
 
 var (
-	IsHTTP3Enabled = loadHTTP3Enabled()
+	IsTLSEnabled   = hasCertificate()
+	IsHTTP3Enabled = IsTLSEnabled && os.Getenv("HTTP3_ENABLED") == "true"
 )
 
-// loadHTTP3Enabled turns HTTP/3 and TLS off if there is no certificate. One path is enough to turn them on,
-// so a forgotten second path stops the server instead of silently sending everything unencrypted.
-func loadHTTP3Enabled() bool {
-	hasCertificate := cmp.Or(os.Getenv("CERTIFICATE_PUBLIC_KEY"), os.Getenv("CERTIFICATE_PRIVATE_KEY")) != ""
-	return hasCertificate && os.Getenv("HTTP3_ENABLED") == "true"
+func hasCertificate() bool {
+	return cmp.Or(os.Getenv("CERTIFICATE_PUBLIC_KEY"), os.Getenv("CERTIFICATE_PRIVATE_KEY")) != ""
 }
 
 // CheckEnvVariables returns an error with all missing or wrong settings.

@@ -11,7 +11,8 @@ A lightweight, S3-compatible cloud storage server written in Go. Self-host your 
 - **Instant multipart completion** — parts are kept as separate files and served as one logical object (no data copying)
 - **Bounded uploads** — `PutObject` and `UploadPart` accept bodies up to 5 GiB
 - **Signed bodies** — the SHA-256 in `x-amz-content-sha256` is compared with the received body; on a mismatch nothing is stored or deleted
-- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing CRC32 or CRC64NVME checksums) are decoded; chunk signatures are not verified yet
+- **Checksums** — a CRC32, CRC32C, CRC64NVME, SHA-1, SHA-256 or `Content-MD5` sent with an upload is compared with the received body; on a mismatch nothing is stored
+- **Streaming uploads** — `aws-chunked` bodies (signed and unsigned, with trailing checksums) are decoded; chunk signatures are not verified yet
 - **Conditional writes** — `If-None-Match: *` and `If-Match` are honored on `PutObject` and `CompleteMultipartUpload`
 - **Timeout protection** — request and streaming timeouts are enforced where supported
 - PostgreSQL-backed metadata storage
@@ -157,9 +158,9 @@ the server stops with an error.
 
 ### HTTP/3 Protocol Upgrade
 
-HTTP/3 and TLS are enabled when `HTTP3_ENABLED=true` and the certificate paths are set. Without them, or with
-`HTTP3_ENABLED=false`, Jasper runs only a plain HTTP/1.1 server and traffic is not
-encrypted. Only do this on your own machine or behind a proxy that handles HTTPS.
+HTTPS is enabled when the certificate paths are set. HTTP/3 also needs `HTTP3_ENABLED=true`; with `false`,
+Jasper uses HTTPS with HTTP/1.1 and HTTP/2 only. Without a certificate, Jasper runs only a plain HTTP/1.1
+server and traffic is not encrypted. Only do this on your own machine or behind a proxy that handles HTTPS.
 If a path is set but the file can't be read, the server doesn't start.
 
 Browsers discover HTTP/3 automatically:
@@ -192,6 +193,7 @@ Don't add `uri`, `rewrite` or `handle_path`, they change the URL.
 location / {
     proxy_pass http://127.0.0.1:8080;  # No slash at the end, or nginx changes the URL
     proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;  # Or links in answers start with http://
     client_max_body_size 0;            # The default refuses uploads over 1 MB
     proxy_request_buffering off;       # Don't save the whole upload in nginx first
 }
@@ -206,7 +208,7 @@ There are no default values. If a required variable is missing, the server stops
 | Variable                 | Description                          | Required           |
 |--------------------------|--------------------------------------|--------------------|
 | `PORT`                   | Port the server listens on (TCP + UDP) | Yes              |
-| `HTTP3_ENABLED`          | `true` or `false`: TLS, the HTTP/3 (QUIC) server and `Alt-Svc` advertisement (needs a certificate) | Yes |
+| `HTTP3_ENABLED`          | `true` or `false`: the HTTP/3 (QUIC) server and `Alt-Svc` advertisement (needs a certificate) | Yes |
 | `STORAGE_DIR`            | Local directory for object storage   | Yes                |
 | `CERTIFICATE_PUBLIC_KEY` | Path to TLS certificate (PEM)        | No, empty for plain HTTP |
 | `CERTIFICATE_PRIVATE_KEY`| Path to TLS private key (PEM)        | No, empty for plain HTTP |
@@ -234,6 +236,10 @@ Admin endpoints require the `ADMIN_ENDPOINT_KEY` in the `Authorization` header.
 ### S3-Compatible Endpoints
 S3 endpoints require AWS Signature V4 authentication via `Authorization` header or presigned URLs. The one exception is reading a public object (see [Public Objects](#public-objects)).
 
+The bucket must be in the path (`https://host/my-bucket/photo.jpg`), not in the host name (`https://my-bucket.host/photo.jpg`). Some SDKs use the host name by default. In the JavaScript SDK, set `forcePathStyle: true`.
+
+With the header `x-amz-expected-bucket-owner`, a request to an existing bucket returns `403 AccessDenied` if the bucket belongs to someone else. The owner is the Jasper user ID, such as `1`.
+
 <details>
 <summary><strong>Bucket Operations</strong></summary>
 
@@ -241,6 +247,7 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 |--------|-------------|---------------------|
 | `GET`  | `/`      | List all buckets owned by the authenticated user |
 | `GET`    | `/{bucket}`       | List objects in a bucket (`ListObjectsV2`) |
+| `HEAD`   | `/{bucket}`       | Check if a bucket exists and belongs to you |
 | `GET`    | `/{bucket}?location` | Get the bucket location (always `us-east-1`) |
 | `PUT`    | `/{bucket}`       | Create a new bucket. The name has 3-63 lowercase letters, digits, dots or hyphens, as in S3; `admin` is not allowed |
 | `DELETE` | `/{bucket}`       | Delete an empty bucket (`BucketNotEmpty` if it still has objects or unfinished multipart uploads) |
@@ -256,6 +263,8 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 | `GET`    | `/{bucket}/{key}` | Retrieve object (supports `Range` requests; anonymous if the object is public) |
 | `HEAD`   | `/{bucket}/{key}` | Get object metadata without downloading (anonymous if the object is public) |
 | `DELETE` | `/{bucket}/{key}` | Delete an object |
+| `PUT`    | `/{bucket}/{key}?acl` | Make an existing object public or private with `x-amz-acl` |
+| `GET`    | `/{bucket}/{key}?acl` | Show who can read an object (owner only) |
 
 </details>
 
@@ -287,6 +296,11 @@ Range: bytes=-500       # Last 500 bytes
 
 The server responds with `206 Partial Content` and the appropriate `Content-Range` header. A single range is supported; malformed or multi-range headers are ignored and the full object is returned.
 
+#### Conditional Reads
+`GetObject` and `HeadObject` support `If-Match`, `If-None-Match` and `If-Modified-Since`. An unchanged file is answered with `304 Not Modified` and isn't downloaded again. If a request has both, `If-None-Match` is used and the date is ignored.
+
+With `If-Unmodified-Since`, a file that changed after the date returns `412 PreconditionFailed`. The date is ignored if the request also has `If-Match`.
+
 #### Conditional Writes
 `PutObject` and `CompleteMultipartUpload` support these headers. The check and the write are atomic, so of several simultaneous creates only one succeeds.
 
@@ -294,9 +308,12 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 |--------|--------|-----------|
 | `If-None-Match: *` | Write only if the key doesn't exist yet | `412 PreconditionFailed` |
 | `If-Match: "etag"` | Write only if the object still has this ETag | `412 PreconditionFailed`, or `404 NoSuchKey` if it doesn't exist |
+| `If-Match: *` | Write only if the object already exists | `404 NoSuchKey` |
+
+`DeleteObject` supports `If-Match` too, with an ETag or `*`. Otherwise it returns `412 PreconditionFailed`.
 
 #### Unsupported Operations
-`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy`, `?versionId`, `?renameObject` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing. In a multi-object delete, only the entries with a `VersionId` or `LastModifiedTime` are refused.
+`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?tagging`, `?policy`, `?versionId`, `?renameObject`, `x-amz-copy-source` or `?acl` on a bucket, return `501 NotImplemented` and change nothing. In a multi-object delete, only the entries with a `VersionId` or `LastModifiedTime` are refused.
 
 Requests with headers Jasper can't act on are refused the same way: `x-amz-server-side-encryption*`, `x-amz-object-lock-*`, `x-amz-bucket-object-lock-enabled`, `x-amz-tagging`, `x-amz-grant-*`, `x-amz-website-redirect-location`, `x-amz-write-offset-bytes` and `x-amz-if-match-last-modified-time`. Files are stored unencrypted, so if your tool always asks for encryption, turn that option off.
 
@@ -304,10 +321,11 @@ Requests with headers Jasper can't act on are refused the same way: `x-amz-serve
 
 - `PutObject` and `UploadPart` reject request bodies larger than **5 GiB** with `EntityTooLarge`.
 - `CompleteMultipartUpload` and multi-object delete requests accept XML bodies up to **2 MiB**.
+- A multi-object delete request can contain up to **1000** keys, as in S3.
 
 ## Public Objects
 
-Objects are **private by default**. To make an object publicly readable, upload it with the standard `x-amz-acl: public-read` header (or `ACL: "public-read"` in an SDK). `private` is also accepted; any other ACL value returns `NotImplemented`.
+Objects are **private by default**. To make an object publicly readable, upload it with the standard `x-amz-acl: public-read` header (or `ACL: "public-read"` in an SDK). `private` is also accepted. `bucket-owner-read` and `bucket-owner-full-control` mean the same as `private`, because only the bucket owner can upload. Any other ACL value returns `NotImplemented`.
 
 ```bash
 aws s3 cp photo.jpg s3://my-bucket/photo.jpg --acl public-read --endpoint-url https://localhost:8080
@@ -315,13 +333,22 @@ aws s3 cp photo.jpg s3://my-bucket/photo.jpg --acl public-read --endpoint-url ht
 
 For multipart uploads, set the ACL on `CreateMultipartUpload`; the finished object inherits it.
 
+To change an existing object, use `PutObjectAcl`. `GetObjectAcl` shows the current setting:
+
+```bash
+aws s3api put-object-acl --bucket my-bucket --key photo.jpg --acl public-read --endpoint-url https://localhost:8080
+aws s3api get-object-acl --bucket my-bucket --key photo.jpg --endpoint-url https://localhost:8080
+```
+
+`PutObjectAcl` only reads the `x-amz-acl` header. An ACL sent as XML or with `x-amz-grant-*` headers returns `NotImplemented`.
+
 How public access behaves:
 
 - **Anonymous access covers `GET` and `HEAD` of a single object only.** Listing, uploading, deleting, and every other operation still require a signed request.
 - **Private and missing keys look the same.** An anonymous request for a private object or for a key that doesn't exist returns `AccessDenied`, so keys can't be probed.
 - **Overwriting resets visibility.** Uploading over a public key without `public-read` makes it private again, as in S3.
 - **Headers on anonymous responses:** `Cache-Control: public, max-age=300`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`, so uploaded HTML and SVG can't run scripts with your server's privileges. Authenticated responses use `Cache-Control: private, no-store`. A `Cache-Control` sent with the upload replaces both defaults, also for private objects.
-- Changing visibility of an existing object (`PutObjectAcl`) is not implemented yet; re-upload the object with the desired ACL.
+- **Making an object private again** works at once on the server, but browsers and proxies can still show their saved copy for 5 minutes, or as long as the `Cache-Control` of the object says.
 
 ## Supported S3 Operations
 
@@ -331,6 +358,7 @@ How public access behaves:
 | CreateBucket | ✅ | Supported                                  |
 | DeleteBucket | ✅ | Supported                                  |
 | ListBuckets | ✅ | Supported                                  |
+| HeadBucket | ✅ | Supported                                  |
 | GetBucketLocation | ✅ | Always `us-east-1`                         |
 | **Object Operations** | |                                            |
 | PutObject | ✅ | Supported (`private` and `public-read` ACLs, conditional writes) |
@@ -348,8 +376,8 @@ How public access behaves:
 | ListObjects | ✅ | Supported (folders with `delimiter`) |
 | ListObjectsV2 | ✅ | Supported (folders with `delimiter`) |
 | **ACL & Permissions** | |                                            |
-| PutObjectAcl | ❌ | Not yet implemented                        |
-| GetObjectAcl | ❌ | Not yet implemented                        |
+| PutObjectAcl | ✅ | Supported (`x-amz-acl` header only)        |
+| GetObjectAcl | ✅ | Supported                                  |
 | **Tagging** | |                                            |
 | PutObjectTagging | ❌ | Not yet implemented                        |
 | GetObjectTagging | ❌ | Not yet implemented                        |
