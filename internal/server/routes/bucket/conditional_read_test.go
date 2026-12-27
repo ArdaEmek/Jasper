@@ -120,3 +120,36 @@ func TestIfModifiedSince(t *testing.T) {
 		}
 	}
 }
+
+// If-Unmodified-Since used to be ignored, so a client could mix pieces of the old and the new file.
+func TestIfUnmodifiedSince(t *testing.T) {
+	lastModified := downloadCreatedAt.Format(http.TimeFormat)
+	secondBefore := downloadCreatedAt.Add(-time.Second).Format(http.TimeFormat)
+	cases := []struct {
+		since, ifMatch string
+		want           int
+	}{
+		{lastModified, "", http.StatusOK},
+		{downloadCreatedAt.Add(time.Hour).Format(http.TimeFormat), "", http.StatusOK},
+		{secondBefore, "", http.StatusPreconditionFailed},
+		{"yesterday", "", http.StatusOK},
+		// The ETag is more exact, so the date doesn't count
+		{secondBefore, `"new"`, http.StatusOK},
+		{lastModified, `"old"`, http.StatusPreconditionFailed},
+	}
+
+	for _, c := range cases {
+		r := httptest.NewRequest(http.MethodHead, "/bkt/k", nil)
+		r.SetPathValue("key", "k")
+		r.Header.Set("If-Unmodified-Since", c.since)
+		if c.ifMatch != "" {
+			r.Header.Set("If-Match", c.ifMatch)
+		}
+
+		w := httptest.NewRecorder()
+		(&Handler{db: downloadDB{}}).getObjectHandler(w, r.WithContext(context.WithValue(r.Context(), "bucket", &database.Bucket{Id: 1})))
+		if w.Code != c.want {
+			t.Errorf("since %q, If-Match %q: want %d, got %d", c.since, c.ifMatch, c.want, w.Code)
+		}
+	}
+}

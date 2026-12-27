@@ -299,6 +299,8 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 #### Conditional Reads
 `GetObject` and `HeadObject` support `If-Match`, `If-None-Match` and `If-Modified-Since`. An unchanged file is answered with `304 Not Modified` and isn't downloaded again. If a request has both, `If-None-Match` is used and the date is ignored.
 
+With `If-Unmodified-Since`, a file that changed after the date returns `412 PreconditionFailed`. The date is ignored if the request also has `If-Match`.
+
 #### Conditional Writes
 `PutObject` and `CompleteMultipartUpload` support these headers. The check and the write are atomic, so of several simultaneous creates only one succeeds.
 

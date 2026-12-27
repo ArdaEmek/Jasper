@@ -45,6 +45,12 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unmodifiedSince, err := http.ParseTime(r.Header.Get("If-Unmodified-Since"))
+	if err == nil && ifMatchHeader == "" && objectData.CreatedAt.Truncate(time.Second).After(unmodifiedSince) {
+		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
+		return
+	}
+
 	if objectData.ContentType != "" {
 		w.Header().Set("Content-Type", objectData.ContentType)
 	}
