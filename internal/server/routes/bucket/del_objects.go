@@ -26,11 +26,6 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !r.URL.Query().Has("delete") {
-		utils.S3Fail(w, r, "InvalidArgument", "Missing required query parameter: delete")
-		return
-	}
-
 	var deleteReq utils.DeleteObjectsRequest
 	if err := utils.ReadXMLBody(w, r, &deleteReq); err != nil {
 		utils.S3HandleError(w, r, err)
@@ -48,10 +43,6 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
 
 	var deleted []utils.DeletedObject
 	var errors []utils.DeleteError

@@ -97,10 +97,6 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 	}
 
 	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
 
 	segs := make([]database.ObjectSegment, 0, len(completeReq.Parts))
 	used := make(map[int]string, len(completeReq.Parts))

@@ -25,10 +25,6 @@ func (h *Handler) putObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
 
 	saved, err := utils.SaveBody(w, r, fs)
 	if err != nil {

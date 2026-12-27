@@ -30,11 +30,6 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	reqSize := cmp.Or(r.Header.Get("X-Amz-If-Match-Size"), r.URL.Query().Get("x-amz-if-match-size"))
 
 	key := r.PathValue("key")
-	if key == "" {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-		return
-	}
-
 	existingObj, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
 		utils.S3HandleError(w, r, err)
@@ -65,10 +60,6 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
 
 	files, err := h.db.DeleteObject(context.WithoutCancel(r.Context()), existingObj.ObjectId)
 	if err != nil {

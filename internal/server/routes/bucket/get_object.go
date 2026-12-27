@@ -17,11 +17,6 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	apiKey, _ := r.Context().Value("apiKey").(*database.ApiKey)
 
 	key := r.PathValue("key")
-	if key == "" {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-		return
-	}
-
 	objectData, err := h.db.GetObjectByKey(r.Context(), bucket.Id, key)
 	if err != nil {
 		utils.S3HandleError(w, r, err)
@@ -123,10 +118,6 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fs := filesystem.GetInstance()
-	if fs == nil {
-		utils.S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
-		return
-	}
 
 	dbSegs, err := h.db.GetObjectSegments(r.Context(), objectData.ObjectId)
 	if err != nil {
