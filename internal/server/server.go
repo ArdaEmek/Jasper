@@ -53,7 +53,7 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	}
 
 	var tlsConfig *tls.Config
-	if utils.IsHTTP3Enabled {
+	if utils.IsTLSEnabled {
 		cert := os.Getenv("CERTIFICATE_PUBLIC_KEY")
 		key := os.Getenv("CERTIFICATE_PRIVATE_KEY")
 		tlsCert, err := tls.LoadX509KeyPair(cert, key)
@@ -91,8 +91,4 @@ func NewServer() (*http.Server, *http3.Server, error) {
 	go NewServer.cleanUploads()
 
 	return httpServer, http3Server, nil
-}
-
-func IsHTTP3Enabled() bool {
-	return utils.IsHTTP3Enabled
 }

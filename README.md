@@ -158,9 +158,9 @@ the server stops with an error.
 
 ### HTTP/3 Protocol Upgrade
 
-HTTP/3 and TLS are enabled when `HTTP3_ENABLED=true` and the certificate paths are set. Without them, or with
-`HTTP3_ENABLED=false`, Jasper runs only a plain HTTP/1.1 server and traffic is not
-encrypted. Only do this on your own machine or behind a proxy that handles HTTPS.
+HTTPS is enabled when the certificate paths are set. HTTP/3 also needs `HTTP3_ENABLED=true`; with `false`,
+Jasper uses HTTPS with HTTP/1.1 and HTTP/2 only. Without a certificate, Jasper runs only a plain HTTP/1.1
+server and traffic is not encrypted. Only do this on your own machine or behind a proxy that handles HTTPS.
 If a path is set but the file can't be read, the server doesn't start.
 
 Browsers discover HTTP/3 automatically:
@@ -207,7 +207,7 @@ There are no default values. If a required variable is missing, the server stops
 | Variable                 | Description                          | Required           |
 |--------------------------|--------------------------------------|--------------------|
 | `PORT`                   | Port the server listens on (TCP + UDP) | Yes              |
-| `HTTP3_ENABLED`          | `true` or `false`: TLS, the HTTP/3 (QUIC) server and `Alt-Svc` advertisement (needs a certificate) | Yes |
+| `HTTP3_ENABLED`          | `true` or `false`: the HTTP/3 (QUIC) server and `Alt-Svc` advertisement (needs a certificate) | Yes |
 | `STORAGE_DIR`            | Local directory for object storage   | Yes                |
 | `CERTIFICATE_PUBLIC_KEY` | Path to TLS certificate (PEM)        | No, empty for plain HTTP |
 | `CERTIFICATE_PRIVATE_KEY`| Path to TLS private key (PEM)        | No, empty for plain HTTP |

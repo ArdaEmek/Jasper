@@ -57,7 +57,7 @@ func main() {
 	done := make(chan bool, 1)
 	go gracefulShutdown(httpServer, http3Server, done)
 
-	if server.IsHTTP3Enabled() {
+	if http3Server != nil {
 		// Start HTTP/3 server in a goroutine
 		go func() {
 			log.Printf("HTTP/3 Server is running on %s", http3Server.Addr)
@@ -66,17 +66,17 @@ func main() {
 				log.Printf("HTTP/3 Server error: %v", err)
 			}
 		}()
-	} else {
-		log.Println("HTTP/3 and TLS are disabled, traffic is not encrypted")
 	}
 
-	// Start HTTP/1.1 server
+	// Start HTTP/1.1 and HTTP/2 server
 	log.Printf("Server is running on %s", httpServer.Addr)
-	if server.IsHTTP3Enabled() {
+	if httpServer.TLSConfig != nil {
 		err = httpServer.ListenAndServeTLS("", "")
 	} else {
+		log.Println("TLS is disabled, traffic is not encrypted")
 		err = httpServer.ListenAndServe()
 	}
+
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("HTTP/1.1 Server error: %v", err)
 	}
