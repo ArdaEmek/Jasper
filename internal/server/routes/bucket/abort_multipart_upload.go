@@ -4,16 +4,11 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 )
 
 func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Request) {
-	bucket, _ := r.Context().Value("bucket").(*database.Bucket)
-	user, _ := r.Context().Value("user").(*database.User)
-
-	key := r.PathValue("key")
 	query := r.URL.Query()
 	uploadID := query.Get("uploadId")
 
@@ -23,14 +18,8 @@ func (h *Handler) abortMultipartUploadHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	// 1. Verify the upload exists and belongs to this bucket/key/user
-	mu, err := h.db.GetMultipartUpload(r.Context(), uploadID)
-	if err != nil {
+	if _, err := utils.GetOwnUpload(r, h.db); err != nil {
 		utils.S3HandleError(w, r, err)
-		return
-	}
-
-	if mu.BucketName != bucket.Name || mu.ObjectKey != key || mu.UserID != user.Id {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
