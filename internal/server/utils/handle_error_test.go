@@ -12,6 +12,8 @@ import (
 	"s3/internal/database"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestS3HandleError(t *testing.T) {
@@ -31,6 +33,10 @@ func TestS3HandleError(t *testing.T) {
 		{database.ErrNoSuchKey, http.StatusNotFound, "NoSuchKey", false},
 		{ErrClientGone, http.StatusOK, "", false},
 		{errors.New("disk is full"), http.StatusInternalServerError, "InternalError", true},
+		// A name with %00 or broken UTF-8 used to be logged and answered with 500
+		{&pgconn.PgError{Code: "22021"}, http.StatusBadRequest, "InvalidURI", false},
+		{&pgconn.PgError{Code: "22P05"}, http.StatusBadRequest, "InvalidURI", false},
+		{&pgconn.PgError{Code: "23505"}, http.StatusInternalServerError, "InternalError", true},
 	}
 
 	// The client is gone in all cases, a real problem must be logged anyway

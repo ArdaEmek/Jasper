@@ -1,9 +1,12 @@
 package database
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The canonical query is written by hand, so the test doesn't repeat the code it checks.
@@ -71,6 +74,63 @@ func TestIsEveryAmzHeaderSigned(t *testing.T) {
 		r.Header.Set(c.header, "x")
 		if got := isEveryAmzHeaderSigned(r, c.signedHeaders); got != c.want {
 			t.Errorf("%s: want %v, got %v", c.name, c.want, got)
+		}
+	}
+}
+
+// Only presigned links refused unsigned headers. In the normal login, an added x-amz-acl made a private file public.
+func TestHeaderAuthUnsignedHeader(t *testing.T) {
+	s, _ := newTestDB(t)
+	ctx := context.Background()
+	user, err := s.CreateUser(ctx, RegisterParams{Name: "signer", Email: "signer@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiKey, err := s.CreateApiKey(ctx, user.Id, "read_write")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	date := time.Now().UTC().Format("20060102T150405Z")
+	scope := date[:8] + "/us-east-1/s3/aws4_request"
+	request := "PUT\n/bkt/k\n\nhost:localhost\nx-amz-date:" + date + "\n\nhost;x-amz-date\nUNSIGNED-PAYLOAD"
+	key := "AWS4" + apiKey.SecretKey
+	for part := range strings.SplitSeq(scope, "/") {
+		key = hmacSHA256(key, part)
+	}
+	signature := hmacHexSHA256(key, "AWS4-HMAC-SHA256\n"+date+"\n"+scope+"\n"+hashSHA256(request))
+
+	cases := []struct{ addedHeader, want string }{
+		{"", ""},
+		{"Content-Type", ""},
+		{"X-Amz-Acl", "AccessDenied"},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest(http.MethodPut, "/bkt/k", nil)
+		r.Host = "localhost"
+		r.Header.Set("X-Amz-Date", date)
+		r.Header.Set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
+		r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+apiKey.AccessKey+"/"+scope+", SignedHeaders=host;x-amz-date, Signature="+signature)
+		if c.addedHeader != "" {
+			r.Header.Set(c.addedHeader, "public-read")
+		}
+
+		got := ""
+		if _, _, authErr := s.ValidateHeaderAuth(ctx, r); authErr != nil {
+			got = authErr.Code
+		}
+		if got != c.want {
+			t.Errorf("added header %q: want %q, got %q", c.addedHeader, c.want, got)
+		}
+	}
+}
+
+// Postgres refuses these characters, so an access key with them used to cause a 500 without any login.
+func TestBrokenAccessKey(t *testing.T) {
+	s, _ := newTestDB(t)
+	for _, accessKey := range []string{"unknown", "\x00", "\xff"} {
+		if user, apiKey, err := s.GetUserByApiKey(context.Background(), accessKey); user != nil || apiKey != nil || err != nil {
+			t.Errorf("%q: want no user and no error, got %v, %v, %v", accessKey, user, apiKey, err)
 		}
 	}
 }

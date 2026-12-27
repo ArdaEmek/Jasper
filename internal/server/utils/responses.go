@@ -162,6 +162,8 @@ func S3HandleError(w http.ResponseWriter, r *http.Request, err error) {
 		S3Fail(w, r, "BucketNotEmpty", "The bucket that you tried to delete is not empty.")
 	case errors.Is(err, database.ErrPartsChanged):
 		S3Fail(w, r, "InvalidPart", "One or more of the specified parts could not be found. The part might not have been uploaded, or the specified entity tag might not have matched the part's entity tag.")
+	case database.IsInvalidText(err):
+		S3Fail(w, r, "InvalidURI", "The specified URI couldn't be parsed.")
 	default:
 		log.Printf("%s %q: %v", r.Method, r.URL.Path, err)
 		S3Fail(w, r, "InternalError", "An internal error occurred. Try again.")
