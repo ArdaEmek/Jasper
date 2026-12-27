@@ -109,6 +109,12 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	modifiedSince, err := http.ParseTime(r.Header.Get("If-Modified-Since"))
+	if err == nil && ifNoneMatchHeader == "" && !objectData.CreatedAt.Truncate(time.Second).After(modifiedSince) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
 	// Return headers if method is HEAD
 	if r.Method == http.MethodHead {
 		w.Header().Set("Content-Length", strconv.FormatInt(objectData.SizeBytes, 10))
