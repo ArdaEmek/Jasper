@@ -12,7 +12,7 @@ import (
 )
 
 var unsupportedSubresources = []string{
-	"accelerate", "acl", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
+	"accelerate", "analytics", "attributes", "cors", "encryption", "intelligent-tiering",
 	"inventory", "legal-hold", "lifecycle", "logging", "metadataConfiguration", "metadataTable", "metrics", "notification",
 	"object-lock", "ownershipControls", "policy", "policyStatus", "publicAccessBlock", "renameObject", "replication",
 	"requestPayment", "retention", "tagging", "uploads", "versionId", "versioning", "versions", "website",
@@ -109,6 +109,12 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Checks if request is GetObjectAcl
+	if isObjectAcl(r) {
+		h.middleware(h.getObjectAclHandler)(w, r)
+		return
+	}
+
 	// Checks if request is ListParts
 	if r.URL.Query().Has("uploadId") {
 		h.middleware(h.listPartsHandler)(w, r)
@@ -129,6 +135,12 @@ func (h *Handler) putRouter(w http.ResponseWriter, r *http.Request) {
 	// Checks if request is PutBucket
 	if key == "" {
 		h.putBucketHandler(w, r)
+		return
+	}
+
+	// Checks if request is PutObjectAcl
+	if isObjectAcl(r) {
+		h.middleware(h.putObjectAclHandler)(w, r)
 		return
 	}
 
@@ -246,7 +258,17 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func isFeatureSupported(r *http.Request) bool {
-	return !hasUnsupportedHeader(r) && !slices.ContainsFunc(unsupportedSubresources, r.URL.Query().Has)
+	query := r.URL.Query()
+	if query.Has("acl") && !isObjectAcl(r) {
+		return false
+	}
+
+	return !hasUnsupportedHeader(r) && !slices.ContainsFunc(unsupportedSubresources, query.Has)
+}
+
+func isObjectAcl(r *http.Request) bool {
+	isGetOrPut := r.Method == http.MethodGet || r.Method == http.MethodPut
+	return isGetOrPut && r.URL.Query().Has("acl") && r.PathValue("key") != ""
 }
 
 // hasUnsupportedHeader also checks the query, because some SDKs put these headers in presigned links

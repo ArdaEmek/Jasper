@@ -230,3 +230,16 @@ func (s *service) DeleteObject(ctx context.Context, objectID string) ([]string, 
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
+
+func (s *service) SetObjectAcl(ctx context.Context, bucketID int, objectKey string, isPublic bool) error {
+	res, err := s.db.Exec(ctx, `UPDATE objects SET is_public = $1 WHERE bucket_id = $2 AND object_key = $3`, isPublic, bucketID, objectKey)
+	if err != nil {
+		return err
+	}
+
+	if res.RowsAffected() == 0 {
+		return ErrNoSuchKey
+	}
+
+	return nil
+}

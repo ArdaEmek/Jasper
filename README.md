@@ -263,6 +263,8 @@ With the header `x-amz-expected-bucket-owner`, a request to an existing bucket r
 | `GET`    | `/{bucket}/{key}` | Retrieve object (supports `Range` requests; anonymous if the object is public) |
 | `HEAD`   | `/{bucket}/{key}` | Get object metadata without downloading (anonymous if the object is public) |
 | `DELETE` | `/{bucket}/{key}` | Delete an object |
+| `PUT`    | `/{bucket}/{key}?acl` | Make an existing object public or private with `x-amz-acl` |
+| `GET`    | `/{bucket}/{key}?acl` | Show who can read an object (owner only) |
 
 </details>
 
@@ -309,7 +311,7 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 `DeleteObject` supports `If-Match` too, with an ETag or `*`. Otherwise it returns `412 PreconditionFailed`.
 
 #### Unsupported Operations
-`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy`, `?versionId`, `?renameObject` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing. In a multi-object delete, only the entries with a `VersionId` or `LastModifiedTime` are refused.
+`GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?tagging`, `?policy`, `?versionId`, `?renameObject`, `x-amz-copy-source` or `?acl` on a bucket, return `501 NotImplemented` and change nothing. In a multi-object delete, only the entries with a `VersionId` or `LastModifiedTime` are refused.
 
 Requests with headers Jasper can't act on are refused the same way: `x-amz-server-side-encryption*`, `x-amz-object-lock-*`, `x-amz-bucket-object-lock-enabled`, `x-amz-tagging`, `x-amz-grant-*`, `x-amz-website-redirect-location`, `x-amz-write-offset-bytes` and `x-amz-if-match-last-modified-time`. Files are stored unencrypted, so if your tool always asks for encryption, turn that option off.
 
@@ -321,7 +323,7 @@ Requests with headers Jasper can't act on are refused the same way: `x-amz-serve
 
 ## Public Objects
 
-Objects are **private by default**. To make an object publicly readable, upload it with the standard `x-amz-acl: public-read` header (or `ACL: "public-read"` in an SDK). `private` is also accepted; any other ACL value returns `NotImplemented`.
+Objects are **private by default**. To make an object publicly readable, upload it with the standard `x-amz-acl: public-read` header (or `ACL: "public-read"` in an SDK). `private` is also accepted. `bucket-owner-read` and `bucket-owner-full-control` mean the same as `private`, because only the bucket owner can upload. Any other ACL value returns `NotImplemented`.
 
 ```bash
 aws s3 cp photo.jpg s3://my-bucket/photo.jpg --acl public-read --endpoint-url https://localhost:8080
@@ -329,13 +331,22 @@ aws s3 cp photo.jpg s3://my-bucket/photo.jpg --acl public-read --endpoint-url ht
 
 For multipart uploads, set the ACL on `CreateMultipartUpload`; the finished object inherits it.
 
+To change an existing object, use `PutObjectAcl`. `GetObjectAcl` shows the current setting:
+
+```bash
+aws s3api put-object-acl --bucket my-bucket --key photo.jpg --acl public-read --endpoint-url https://localhost:8080
+aws s3api get-object-acl --bucket my-bucket --key photo.jpg --endpoint-url https://localhost:8080
+```
+
+`PutObjectAcl` only reads the `x-amz-acl` header. An ACL sent as XML or with `x-amz-grant-*` headers returns `NotImplemented`.
+
 How public access behaves:
 
 - **Anonymous access covers `GET` and `HEAD` of a single object only.** Listing, uploading, deleting, and every other operation still require a signed request.
 - **Private and missing keys look the same.** An anonymous request for a private object or for a key that doesn't exist returns `AccessDenied`, so keys can't be probed.
 - **Overwriting resets visibility.** Uploading over a public key without `public-read` makes it private again, as in S3.
 - **Headers on anonymous responses:** `Cache-Control: public, max-age=300`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox`, so uploaded HTML and SVG can't run scripts with your server's privileges. Authenticated responses use `Cache-Control: private, no-store`. A `Cache-Control` sent with the upload replaces both defaults, also for private objects.
-- Changing visibility of an existing object (`PutObjectAcl`) is not implemented yet; re-upload the object with the desired ACL.
+- **Making an object private again** works at once on the server, but browsers and proxies can still show their saved copy for 5 minutes, or as long as the `Cache-Control` of the object says.
 
 ## Supported S3 Operations
 
@@ -363,8 +374,8 @@ How public access behaves:
 | ListObjects | ✅ | Supported (folders with `delimiter`) |
 | ListObjectsV2 | ✅ | Supported (folders with `delimiter`) |
 | **ACL & Permissions** | |                                            |
-| PutObjectAcl | ❌ | Not yet implemented                        |
-| GetObjectAcl | ❌ | Not yet implemented                        |
+| PutObjectAcl | ✅ | Supported (`x-amz-acl` header only)        |
+| GetObjectAcl | ✅ | Supported                                  |
 | **Tagging** | |                                            |
 | PutObjectTagging | ❌ | Not yet implemented                        |
 | GetObjectTagging | ❌ | Not yet implemented                        |

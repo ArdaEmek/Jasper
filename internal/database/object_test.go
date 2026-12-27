@@ -265,6 +265,31 @@ func TestConditionalWrites(t *testing.T) {
 	}
 }
 
+func TestSetObjectAcl(t *testing.T) {
+	s, bucketID := newTestDB(t)
+	ctx := context.Background()
+	for _, key := range []string{"k", "other"} {
+		if err := putObject(s, bucketID, key, key, WriteCondition{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, isPublic := range []bool{true, false} {
+		if err := s.SetObjectAcl(ctx, bucketID, "k", isPublic); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]bool{"k": isPublic, "other": false} {
+			if obj, err := s.GetObjectByKey(ctx, bucketID, key); err != nil || obj.IsPublic != want {
+				t.Errorf("%s: want public %v, got %v, %v", key, want, obj, err)
+			}
+		}
+	}
+
+	if err := s.SetObjectAcl(ctx, bucketID, "missing", true); !errors.Is(err, ErrNoSuchKey) {
+		t.Errorf("want ErrNoSuchKey, got %v", err)
+	}
+}
+
 // Terraform's state lock depends on only one of two simultaneous creates winning.
 func TestConditionalCreateRace(t *testing.T) {
 	s, bucketID := newTestDB(t)

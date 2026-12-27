@@ -57,7 +57,7 @@ func ReadObjectData(r *http.Request) (*database.Object, error) {
 	}
 
 	switch cmp.Or(r.Header.Get("X-Amz-Acl"), r.URL.Query().Get("x-amz-acl")) {
-	case "", "private":
+	case "", "private", "bucket-owner-read", "bucket-owner-full-control":
 	case "public-read":
 		obj.IsPublic = true
 	default:

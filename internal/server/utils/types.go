@@ -126,3 +126,23 @@ type BucketInfo struct {
 	CreationDate string `xml:"CreationDate"`
 	BucketRegion string `xml:"BucketRegion"`
 }
+
+const XSINamespace = "http://www.w3.org/2001/XMLSchema-instance"
+
+type GetObjectAclResponse struct {
+	XMLName xml.Name    `xml:"http://s3.amazonaws.com/doc/2006-03-01/ AccessControlPolicy"`
+	Owner   BucketOwner `xml:"Owner"`
+	Grants  []Grant     `xml:"AccessControlList>Grant"`
+}
+
+type Grant struct {
+	Grantee    Grantee `xml:"Grantee"`
+	Permission string  `xml:"Permission"`
+}
+
+type Grantee struct {
+	Namespace string `xml:"xmlns:xsi,attr"`
+	Type      string `xml:"xsi:type,attr"`
+	ID        string `xml:"ID,omitempty"`
+	URI       string `xml:"URI,omitempty"`
+}
