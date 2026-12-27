@@ -2,6 +2,7 @@ package bucket
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"s3/internal/database"
@@ -36,6 +37,7 @@ func TestDeleteCheckedObject(t *testing.T) {
 		// There used to be no limit
 		{"1000 keys", http.MethodPost, "/bkt?delete", "", strings.Repeat(object(""), 1000), http.StatusOK, "delete checked"},
 		{"1001 keys", http.MethodPost, "/bkt?delete", "", strings.Repeat(object(""), 1001), http.StatusBadRequest, ""},
+		{"more than 2 MB", http.MethodPost, "/bkt?delete", "", strings.Repeat(" ", 2<<20) + object(""), http.StatusBadRequest, ""},
 	}
 
 	for _, c := range cases {
@@ -51,6 +53,23 @@ func TestDeleteCheckedObject(t *testing.T) {
 		(&Handler{db: db}).ServeHTTP(w, r)
 		if w.Code != c.status || db.action != c.want {
 			t.Errorf("%s: want %d %q, got %d %q", c.name, c.status, c.want, w.Code, db.action)
+		}
+	}
+}
+
+// With Quiet the client only wants to hear about errors.
+func TestQuietDelete(t *testing.T) {
+	for _, isQuiet := range []bool{false, true} {
+		body := fmt.Sprintf("<Delete><Quiet>%t</Quiet><Object><Key>right</Key></Object><Object><Key>wrong</Key><ETag>b</ETag></Object></Delete>", isQuiet)
+		r := httptest.NewRequest(http.MethodPost, "/bkt?delete", strings.NewReader(body))
+		r.Header.Set("Authorization", "x")
+		r.Header.Set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD")
+
+		w := httptest.NewRecorder()
+		(&Handler{db: &checkedObjectDB{}}).ServeHTTP(w, r)
+		isListed := strings.Contains(w.Body.String(), "<Deleted><Key>right</Key></Deleted>")
+		if isListed == isQuiet || !strings.Contains(w.Body.String(), "<Error><Key>wrong</Key>") {
+			t.Errorf("quiet %t: want the error, and the deleted file only without quiet, got %s", isQuiet, w.Body)
 		}
 	}
 }

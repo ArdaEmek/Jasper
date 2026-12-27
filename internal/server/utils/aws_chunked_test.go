@@ -26,7 +26,8 @@ func TestChunkedReader(t *testing.T) {
 		t.Fatal("trailer not parsed")
 	}
 
-	for _, bad := range []string{"5\r\nhel", "zz\r\n", "5\r\nhelloXX0\r\n\r\n"} {
+	tooManyTrailers := "0\r\n" + strings.Repeat("a:b\r\n", 20) + "\r\n"
+	for _, bad := range []string{"5\r\nhel", "zz\r\n", "5\r\nhelloXX0\r\n\r\n", "5\r\nhelloXX\r\n0\r\n\r\n", tooManyTrailers} {
 		if _, err := io.ReadAll(NewChunkedReader(strings.NewReader(bad))); err == nil {
 			t.Fatalf("%q: want error", bad)
 		}

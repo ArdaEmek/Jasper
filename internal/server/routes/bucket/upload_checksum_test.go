@@ -23,6 +23,7 @@ func TestUploadChecksums(t *testing.T) {
 	h := &Handler{db: stubDB{}}
 	handlers := map[string]http.HandlerFunc{"PutObject": h.putObjectHandler, "UploadPart": h.uploadPartHandler}
 	cases := []struct{ name, checksum string }{ // Checksums of 123456789
+		{"Content-MD5", "JfnnlDI7RTiF9RgfG2JNCw=="},
 		{"x-amz-checksum-crc32", "y/Q5Jg=="},
 		{"x-amz-checksum-crc32c", "4waSgw=="},
 		{"x-amz-checksum-crc64nvme", "rosUhgp5mIg="},
@@ -59,6 +60,10 @@ func TestUploadChecksums(t *testing.T) {
 	for handlerName, handler := range handlers {
 		for _, c := range cases {
 			for _, sentAs := range []string{"header", "query", "trailer"} {
+				if c.name == "Content-MD5" && sentAs != "header" {
+					continue // S3 only knows it as a header
+				}
+
 				if w := upload(handler, sentAs, c.name, c.checksum); w.Code != http.StatusOK {
 					t.Errorf("%s, right %s as %s: want 200, got %d %s", handlerName, c.name, sentAs, w.Code, w.Body)
 				}
@@ -68,6 +73,11 @@ func TestUploadChecksums(t *testing.T) {
 					t.Errorf("%s, wrong %s as %s: want 400 BadDigest, got %d %s", handlerName, c.name, sentAs, w.Code, w.Body)
 				}
 			}
+		}
+
+		w := upload(handler, "header", "Content-MD5", "not an MD5")
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "<Code>InvalidDigest</Code>") {
+			t.Errorf("%s, broken Content-MD5: want 400 InvalidDigest, got %d %s", handlerName, w.Code, w.Body)
 		}
 	}
 }

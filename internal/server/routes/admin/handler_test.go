@@ -34,3 +34,26 @@ func TestWithAuth(t *testing.T) {
 		}
 	}
 }
+
+// If admin is off, its pages must not exist, not even with the right key.
+func TestAdminOff(t *testing.T) {
+	oldEnabled := adminEndpointEnabled
+	t.Cleanup(func() { adminEndpointEnabled = oldEnabled })
+
+	for _, enabled := range []string{"true", "false", ""} {
+		adminEndpointEnabled = enabled
+		mux := http.NewServeMux()
+		(&Handler{}).RegisterEndpoints(mux)
+		for _, c := range []struct{ method, path string }{
+			{http.MethodGet, "/admin/user"},
+			{http.MethodPost, "/admin/user"},
+			{http.MethodGet, "/admin/apikey"},
+			{http.MethodPost, "/admin/apikey"},
+		} {
+			_, pattern := mux.Handler(httptest.NewRequest(c.method, c.path, nil))
+			if exists := pattern != ""; exists != (enabled == "true") {
+				t.Errorf("enabled %q, %s %s: want %t, got %t", enabled, c.method, c.path, enabled == "true", exists)
+			}
+		}
+	}
+}

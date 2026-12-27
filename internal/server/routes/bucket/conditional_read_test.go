@@ -24,6 +24,16 @@ func (downloadDB) GetObjectSegments(context.Context, string) ([]database.ObjectS
 	return []database.ObjectSegment{{FileID: "download", Size: 5}}, nil
 }
 
+type writeDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *writeDeadlineRecorder) SetWriteDeadline(t time.Time) error {
+	w.deadline = t
+	return nil
+}
+
 func TestConditionalReads(t *testing.T) {
 	fw, err := filesystem.GetInstance().WriteFile("download")
 	if err != nil {
@@ -62,7 +72,7 @@ func TestConditionalReads(t *testing.T) {
 		r.Header.Set("Range", "bytes=0-1")
 		r.Header.Set(c.header, c.value)
 
-		w := httptest.NewRecorder()
+		w := &writeDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 		h.getObjectHandler(w, r.WithContext(context.WithValue(r.Context(), "bucket", &database.Bucket{Id: 1})))
 		// error answers have an XML body, so only the status is compared for them
 		if w.Code != c.status || (c.status < 400 && w.Body.String() != c.body) {
@@ -70,6 +80,10 @@ func TestConditionalReads(t *testing.T) {
 		}
 		if c.status >= 400 && w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s, %s: %s: the error must not be cacheable", c.method, c.header, c.value)
+		}
+		// Without a deadline, a client that stops reading holds the connection forever
+		if c.body != "" && w.deadline.IsZero() {
+			t.Errorf("%s, %s: %s: want a write deadline", c.method, c.header, c.value)
 		}
 	}
 }
