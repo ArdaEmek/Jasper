@@ -70,10 +70,11 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Last-Modified", objectData.CreatedAt.UTC().Format(http.TimeFormat))
 	}
 
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+
 	if apiKey == nil {
 		w.Header().Set("Cache-Control", "public, max-age=300")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "sandbox")
 	} else {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
