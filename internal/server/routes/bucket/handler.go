@@ -1,11 +1,13 @@
 package bucket
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/server/utils"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -182,7 +184,7 @@ func (h *Handler) middleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if bucket.OwnerId != user.Id {
+		if bucket.OwnerId != user.Id || !isExpectedOwner(r, bucket) {
 			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 			return
 		}
@@ -225,6 +227,11 @@ func (h *Handler) getObjectMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
+		if !isExpectedOwner(r, bucket) {
+			utils.S3Fail(w, r, "AccessDenied", "Access Denied")
+			return
+		}
+
 		if user != nil && bucket.OwnerId != user.Id {
 			user, apiKey = nil, nil
 		}
@@ -254,4 +261,10 @@ func hasUnsupportedHeader(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// isExpectedOwner is false if the client expects the bucket to belong to someone else
+func isExpectedOwner(r *http.Request, bucket *database.Bucket) bool {
+	expected := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
+	return expected == "" || expected == strconv.Itoa(bucket.OwnerId)
 }

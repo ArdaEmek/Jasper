@@ -26,6 +26,7 @@ func (*accessDB) ListMultipartUploadParts(context.Context, string, int, int) ([]
 		{PartNumber: 1, ETag: "aa", Size: 5 << 20},
 		{PartNumber: 2, ETag: "bb", Size: 5 << 20},
 		{PartNumber: 3, ETag: "cc", Size: 1},
+		{PartNumber: 4, ETag: "dd", Size: 1},
 	}, nil
 }
 
@@ -64,11 +65,24 @@ func TestAccess(t *testing.T) {
 		{http.MethodPost, "/mine?delete", "1", deleteBody, ""},
 		{http.MethodPost, "/mine?delete", "2", deleteBody, "AccessDenied"},
 
+		// These used to ignore the expected owner
+		{http.MethodPut, "/mine/k", "2", "", "AccessDenied"},
+		{http.MethodHead, "/mine/k", "1", "", ""},
+		{http.MethodHead, "/mine/k", "2", "", "AccessDenied"},
+		{http.MethodGet, "/mine", "2", "", "AccessDenied"},
+		{http.MethodDelete, "/mine", "2", "", "AccessDenied"},
+
 		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("1 aa", "2 bb", "3 cc"), ""},
 		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("1 aa", "2 xx"), "InvalidPart"},
-		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("1 aa", "4 dd"), "InvalidPart"},
+		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("1 aa", "5 ee"), "InvalidPart"},
+		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("3 cc", "4 dd"), "EntityTooSmall"},
 		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("2 bb", "1 aa"), "InvalidPartOrder"},
 		{http.MethodPost, "/mine/k?uploadId=right", "", completeBody("1 aa", "1 aa"), "InvalidPartOrder"},
+
+		{http.MethodPut, "/mine/k?partNumber=10000&uploadId=right", "", "", ""},
+		{http.MethodPut, "/mine/k?partNumber=10001&uploadId=right", "", "", "InvalidArgument"},
+		{http.MethodPut, "/mine/k?partNumber=0&uploadId=right", "", "", "InvalidArgument"},
+		{http.MethodPut, "/mine/k?partNumber=x&uploadId=right", "", "", "InvalidArgument"},
 	}
 
 	// Another user's bucket

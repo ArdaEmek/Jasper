@@ -20,12 +20,6 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expectedOwner := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
-	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
-		return
-	}
-
 	reqETag := cmp.Or(r.Header.Get("If-Match"), r.URL.Query().Get("if-match"))
 	reqSize := cmp.Or(r.Header.Get("X-Amz-If-Match-Size"), r.URL.Query().Get("x-amz-if-match-size"))
 

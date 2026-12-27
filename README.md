@@ -238,6 +238,8 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 
 The bucket must be in the path (`https://host/my-bucket/photo.jpg`), not in the host name (`https://my-bucket.host/photo.jpg`). Some SDKs use the host name by default. In the JavaScript SDK, set `forcePathStyle: true`.
 
+With the header `x-amz-expected-bucket-owner`, a request to an existing bucket returns `403 AccessDenied` if the bucket belongs to someone else. The owner is the Jasper user ID, such as `1`.
+
 <details>
 <summary><strong>Bucket Operations</strong></summary>
 

@@ -1,14 +1,12 @@
 package bucket
 
 import (
-	"cmp"
 	"context"
 	"log"
 	"net/http"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
-	"strconv"
 )
 
 func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
@@ -17,12 +15,6 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 
 	if apiKey.PermissionLevel == "read_only" {
 		utils.S3Fail(w, r, "AccessDenied", "The provided API key has read-only permissions and cannot modify resources.")
-		return
-	}
-
-	expectedOwner := cmp.Or(r.Header.Get("X-Amz-Expected-Bucket-Owner"), r.URL.Query().Get("x-amz-expected-bucket-owner"))
-	if expectedOwner != "" && expectedOwner != strconv.Itoa(bucket.OwnerId) {
-		utils.S3Fail(w, r, "AccessDenied", "Access Denied")
 		return
 	}
 
