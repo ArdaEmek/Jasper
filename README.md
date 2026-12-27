@@ -193,6 +193,7 @@ Don't add `uri`, `rewrite` or `handle_path`, they change the URL.
 location / {
     proxy_pass http://127.0.0.1:8080;  # No slash at the end, or nginx changes the URL
     proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;  # Or links in answers start with http://
     client_max_body_size 0;            # The default refuses uploads over 1 MB
     proxy_request_buffering off;       # Don't save the whole upload in nginx first
 }
@@ -288,6 +289,9 @@ Range: bytes=-500       # Last 500 bytes
 ```
 
 The server responds with `206 Partial Content` and the appropriate `Content-Range` header. A single range is supported; malformed or multi-range headers are ignored and the full object is returned.
+
+#### Conditional Reads
+`GetObject` and `HeadObject` support `If-Match`, `If-None-Match` and `If-Modified-Since`. An unchanged file is answered with `304 Not Modified` and isn't downloaded again. If a request has both, `If-None-Match` is used and the date is ignored.
 
 #### Conditional Writes
 `PutObject` and `CompleteMultipartUpload` support these headers. The check and the write are atomic, so of several simultaneous creates only one succeeds.

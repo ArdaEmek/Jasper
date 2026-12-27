@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"s3/internal/database"
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
@@ -165,9 +166,13 @@ func (h *Handler) completeMultipartUploadHandler(w http.ResponseWriter, r *http.
 		log.Printf("Failed to delete unused files: %v", err)
 	}
 
-	locationURL := fmt.Sprintf("http://%s/%s/%s", r.Host, bucket.Name, key)
+	location := url.URL{Scheme: "http", Host: r.Host, Path: "/" + bucket.Name + "/" + key}
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		location.Scheme = "https"
+	}
+
 	utils.S3Response(w, utils.CompleteMultipartUploadResponse{
-		Location: locationURL,
+		Location: location.String(),
 		Bucket:   bucket.Name,
 		Key:      key,
 		ETag:     `"` + finalEtag + `"`,
