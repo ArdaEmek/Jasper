@@ -9,7 +9,6 @@ import (
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 	"strconv"
-	"strings"
 )
 
 func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
@@ -52,14 +51,9 @@ func (h *Handler) delObjectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if reqETag != "" {
-		reqETag := strings.Trim(reqETag, `"`)
-		dbETag := strings.Trim(existingObj.ETag, `"`)
-
-		if reqETag != dbETag {
-			utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
-			return
-		}
+	if reqETag != "" && !database.IsEtagMatching(reqETag, existingObj.ETag) {
+		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
+		return
 	}
 
 	if reqSize != "" {

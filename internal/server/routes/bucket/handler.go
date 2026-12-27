@@ -89,8 +89,14 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request) {
 
 	key := r.PathValue("key")
 
-	// Checks if request is ListObjects or GetBucketLocation
+	// Checks if request is HeadBucket, ListObjects or GetBucketLocation
 	if key == "" {
+		if r.Method == http.MethodHead {
+			// The middleware checks the login and the bucket, there is nothing more to do
+			h.middleware(func(http.ResponseWriter, *http.Request) {})(w, r)
+			return
+		}
+
 		if r.URL.Query().Has("location") {
 			h.middleware(h.getBucketLocationHandler)(w, r)
 			return

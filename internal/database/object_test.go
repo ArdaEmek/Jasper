@@ -253,6 +253,9 @@ func TestConditionalWrites(t *testing.T) {
 		{"wrong etag", "k", "v3", WriteCondition{IfMatch: `"v2"`}, ErrPreconditionFailed},
 		{"right etag", "k", "v4", WriteCondition{IfMatch: `"v1"`}, nil},
 		{"missing key", "missing", "v5", WriteCondition{IfMatch: `"v1"`}, ErrNoSuchKey},
+		// * used to be compared like an etag, so an existing file was never replaced
+		{"any etag", "k", "v7", WriteCondition{IfMatch: "*"}, nil},
+		{"any etag, missing key", "missing", "v8", WriteCondition{IfMatch: "*"}, ErrNoSuchKey},
 		{"no condition", "k", "v6", WriteCondition{}, nil},
 	}
 	for _, step := range steps {

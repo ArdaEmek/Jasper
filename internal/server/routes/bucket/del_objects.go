@@ -9,7 +9,6 @@ import (
 	"s3/internal/filesystem"
 	"s3/internal/server/utils"
 	"strconv"
-	"strings"
 )
 
 func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
@@ -88,18 +87,7 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if existingObj == nil {
-			if !deleteReq.Quiet {
-				deleted = append(deleted, utils.DeletedObject{Key: obj.Key})
-			}
-			continue
-		}
-
-		if obj.ETag != "" {
-			// Trimming quotes from both request and database ETag, it'll be compatible if request doesn't have it.
-			reqETag := strings.Trim(obj.ETag, `"`)
-			dbETag := strings.Trim(existingObj.ETag, `"`)
-
-			if reqETag != dbETag {
+			if obj.ETag != "" || obj.Size != nil {
 				errors = append(errors, utils.DeleteError{
 					Key:     obj.Key,
 					Code:    "PreconditionFailed",
@@ -107,6 +95,20 @@ func (h *Handler) delObjectsHandler(w http.ResponseWriter, r *http.Request) {
 				})
 				continue
 			}
+
+			if !deleteReq.Quiet {
+				deleted = append(deleted, utils.DeletedObject{Key: obj.Key})
+			}
+			continue
+		}
+
+		if obj.ETag != "" && !database.IsEtagMatching(obj.ETag, existingObj.ETag) {
+			errors = append(errors, utils.DeleteError{
+				Key:     obj.Key,
+				Code:    "PreconditionFailed",
+				Message: "At least one of the preconditions that you specified did not hold.",
+			})
+			continue
 		}
 
 		if obj.Size != nil {

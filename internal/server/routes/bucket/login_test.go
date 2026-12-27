@@ -34,6 +34,7 @@ func TestLogin(t *testing.T) {
 		{http.MethodPut, "/bkt"},
 		{http.MethodDelete, "/bkt"},
 		{http.MethodGet, "/bkt"},
+		{http.MethodHead, "/bkt"},
 		{http.MethodPut, "/bkt/k"},
 		{http.MethodHead, "/bkt/k"},
 	}
@@ -57,7 +58,7 @@ func TestLogin(t *testing.T) {
 
 	for _, route := range routes {
 		for _, c := range cases {
-			if route.method == http.MethodHead && c.header+c.query == "" {
+			if route.path == "/bkt/k" && route.method == http.MethodHead && c.header+c.query == "" {
 				continue // Public files need no login, see public_read_test.go
 			}
 

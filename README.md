@@ -242,6 +242,7 @@ S3 endpoints require AWS Signature V4 authentication via `Authorization` header 
 |--------|-------------|---------------------|
 | `GET`  | `/`      | List all buckets owned by the authenticated user |
 | `GET`    | `/{bucket}`       | List objects in a bucket (`ListObjectsV2`) |
+| `HEAD`   | `/{bucket}`       | Check if a bucket exists and belongs to you |
 | `GET`    | `/{bucket}?location` | Get the bucket location (always `us-east-1`) |
 | `PUT`    | `/{bucket}`       | Create a new bucket. The name has 3-63 lowercase letters, digits, dots or hyphens, as in S3; `admin` is not allowed |
 | `DELETE` | `/{bucket}`       | Delete an empty bucket (`BucketNotEmpty` if it still has objects or unfinished multipart uploads) |
@@ -295,6 +296,9 @@ The server responds with `206 Partial Content` and the appropriate `Content-Rang
 |--------|--------|-----------|
 | `If-None-Match: *` | Write only if the key doesn't exist yet | `412 PreconditionFailed` |
 | `If-Match: "etag"` | Write only if the object still has this ETag | `412 PreconditionFailed`, or `404 NoSuchKey` if it doesn't exist |
+| `If-Match: *` | Write only if the object already exists | `404 NoSuchKey` |
+
+`DeleteObject` supports `If-Match` too, with an ETag or `*`. Otherwise it returns `412 PreconditionFailed`.
 
 #### Unsupported Operations
 `GET`, `PUT` and `DELETE` requests for features Jasper doesn't have, such as `?acl`, `?tagging`, `?policy`, `?versionId`, `?renameObject` or `x-amz-copy-source`, return `501 NotImplemented` and change nothing. In a multi-object delete, only the entries with a `VersionId` or `LastModifiedTime` are refused.
@@ -333,6 +337,7 @@ How public access behaves:
 | CreateBucket | ✅ | Supported                                  |
 | DeleteBucket | ✅ | Supported                                  |
 | ListBuckets | ✅ | Supported                                  |
+| HeadBucket | ✅ | Supported                                  |
 | GetBucketLocation | ✅ | Always `us-east-1`                         |
 | **Object Operations** | |                                            |
 | PutObject | ✅ | Supported (`private` and `public-read` ACLs, conditional writes) |

@@ -71,6 +71,9 @@ func TestSlashKeys(t *testing.T) {
 		{http.MethodGet, "/", "list buckets", http.StatusOK},
 		{http.MethodGet, "/bkt", "list files", http.StatusOK},
 		{http.MethodGet, "/bkt/", "list files", http.StatusOK},
+		// These used to list up to 1000 files and throw the list away
+		{http.MethodHead, "/bkt", "", http.StatusOK},
+		{http.MethodHead, "/bkt/", "", http.StatusOK},
 		{http.MethodDelete, "/bkt", "delete bucket bkt", http.StatusNoContent},
 		{http.MethodDelete, "/bkt/", "delete bucket bkt", http.StatusNoContent},
 

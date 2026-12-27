@@ -45,7 +45,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 
 	// checked before the headers below, so the error isn't cached like the file
 	ifMatchHeader := r.Header.Get("If-Match")
-	if ifMatchHeader != "" && !isEtagMatching(ifMatchHeader, objectData.ETag) {
+	if ifMatchHeader != "" && !database.IsEtagMatching(ifMatchHeader, objectData.ETag) {
 		utils.S3Fail(w, r, "PreconditionFailed", "At least one of the preconditions that you specified did not hold.")
 		return
 	}
@@ -104,7 +104,7 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ifNoneMatchHeader := r.Header.Get("If-None-Match")
-	if ifNoneMatchHeader != "" && isEtagMatching(ifNoneMatchHeader, objectData.ETag) {
+	if ifNoneMatchHeader != "" && database.IsEtagMatching(ifNoneMatchHeader, objectData.ETag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -170,14 +170,4 @@ func (h *Handler) getObjectHandler(w http.ResponseWriter, r *http.Request) {
 	if err := sr.WriteRange(w, start, length); err != nil && !utils.ClientGone(r, err) {
 		log.Printf("Error streaming %s to client: %v", objectData.ObjectId, err)
 	}
-}
-
-func isEtagMatching(header, etag string) bool {
-	for v := range strings.SplitSeq(header, ",") {
-		v = strings.TrimPrefix(strings.TrimSpace(v), "W/")
-		if v == "*" || strings.Trim(v, `"`) == etag {
-			return true
-		}
-	}
-	return false
 }

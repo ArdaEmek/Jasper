@@ -80,3 +80,25 @@ func TestClose(t *testing.T) {
 	t.Log("Closing database")
 
 }
+
+func TestIsEtagMatching(t *testing.T) {
+	cases := []struct {
+		header string
+		want   bool
+	}{
+		{`"a"`, true},
+		{"a", true},
+		{`W/"a"`, true},
+		{`"b", "a"`, true},
+		{"*", true},
+		{`"b"`, false},
+		{`"ab"`, false},
+		{"", false},
+	}
+
+	for _, c := range cases {
+		if got := IsEtagMatching(c.header, "a"); got != c.want {
+			t.Errorf("%s: want %v, got %v", c.header, c.want, got)
+		}
+	}
+}

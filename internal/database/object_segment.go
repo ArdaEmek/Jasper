@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -82,7 +81,7 @@ func replaceObjectTx(ctx context.Context, tx pgx.Tx, o Object, segs []ObjectSegm
 		return nil, ErrPreconditionFailed
 	case cond.IfMatch != "" && !exists:
 		return nil, ErrNoSuchKey
-	case cond.IfMatch != "" && strings.Trim(cond.IfMatch, `"`) != current:
+	case cond.IfMatch != "" && !IsEtagMatching(cond.IfMatch, current):
 		return nil, ErrPreconditionFailed
 	}
 
