@@ -45,6 +45,7 @@ type Service interface {
 	GetObject(ctx context.Context, objectId string) (*Object, error)
 	ListObjectsV2(ctx context.Context, bucketId int, prefix, delimiter, continuationToken, startAfter string, maxKeys int) (*ListObjectsV2Result, error)
 	DeleteObject(ctx context.Context, objectID string) ([]string, error)
+	SetObjectAcl(ctx context.Context, bucketID int, objectKey string, isPublic bool) error
 
 	GetObjectSegments(ctx context.Context, objectID string) ([]ObjectSegment, error)
 	ReplaceObject(ctx context.Context, o Object, segs []ObjectSegment, cond *WriteCondition) ([]string, error)
